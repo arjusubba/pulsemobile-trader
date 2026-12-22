@@ -79,6 +79,9 @@
           <button data-tf="15m" onclick="setTimeframe('15m')" class="tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 transition">15m</button>
           <button data-tf="1H" onclick="setTimeframe('1H')" class="tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 transition">1H</button>
         </div>
+        <button id="modeToggleBtn" onclick="toggleTradingMode()" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0">
+          PAPER
+        </button>
         <button id="headerRiskBadge" onclick="switchTab('trade')" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 font-mono text-[11px] font-semibold whitespace-nowrap active:scale-95 transition shrink-0">
           Risk: ₹500
         </button>
@@ -284,12 +287,18 @@
     <!-- TAB 4: NOTES -->
     <section id="tabApi" class="hidden space-y-4">
       <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
-        <h2 class="text-sm font-bold text-white">Session Notes</h2>
-        <input id="notesBroker" type="text" placeholder="Broker label (e.g. Groww Paper)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 text-sm text-white focus:border-sky-400 focus:outline-none" />
+        <h2 class="text-sm font-bold text-white">Live Bridge &amp; Session Notes</h2>
+        <input id="bridgeUrl" type="url" placeholder="Bridge URL (e.g. http://127.0.0.1:8000)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
+        <input id="notesBroker" type="text" placeholder="Broker label (e.g. Groww Live)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 text-sm text-white focus:border-sky-400 focus:outline-none" />
         <textarea id="notesText" rows="4" placeholder="Write your 10:15 AM Roof/Floor observations..." class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 text-sm text-white focus:border-sky-400 focus:outline-none"></textarea>
-        <button onclick="saveNotes()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
-          Save Notes
-        </button>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="testBridgeHealth()" class="py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 font-bold text-xs active:scale-95 transition">
+            Test Bridge
+          </button>
+          <button onclick="saveNotes()" class="py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
+            Save Config
+          </button>
+        </div>
       </div>
     </section>
   </main>
@@ -320,7 +329,8 @@
     const STORAGE = {
       openPos: 'pmt_v2_open_pos',
       closed: 'pmt_v2_closed',
-      notes: 'pmt_v2_notes'
+      notes: 'pmt_v2_notes',
+      mode: 'pmt_v2_mode'
     };
 
     const SYMBOLS = {
@@ -347,6 +357,9 @@
     let currentPrice = 25446.15;
     let isPlaying = true;
     let tickTimer = null;
+    let livePollTimer = null;
+    let tradingMode = 'paper';
+    let bridgeUrl = 'http://127.0.0.1:8000';
     let orderSide = 'BUY';
     let openPosition = null;
     let closedTrades = [];
@@ -694,6 +707,14 @@
 
     function startTickLoop() {
       if (tickTimer) clearInterval(tickTimer);
+      if (livePollTimer) clearInterval(livePollTimer);
+
+      if (tradingMode === 'live') {
+        livePollTimer = setInterval(pollLiveQuote, 1500);
+        pollLiveQuote();
+        return;
+      }
+
       tickTimer = setInterval(() => {
         if (!isPlaying || !candles.length) return;
         const preset = SYMBOLS[currentSymbol] || SYMBOLS['NIFTY 50'];
@@ -709,6 +730,115 @@
           applyAutoLevels(false);
         }
       }, 1400);
+    }
+
+    function normalizeBridgeBase() {
+      const raw = (document.getElementById('bridgeUrl')?.value || bridgeUrl || '').trim().replace(/\/+$/, '');
+      return raw || 'http://127.0.0.1:8000';
+    }
+
+    async function testBridgeHealth() {
+      const base = normalizeBridgeBase();
+      try {
+        const res = await fetch(`${base}/health`);
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        showToast(`Bridge OK (token: ${data.token_configured ? 'ready' : 'missing'})`, 'success');
+      } catch (err) {
+        showToast(`Bridge unreachable: ${err.message}`, 'error');
+      }
+    }
+
+    async function pollLiveQuote() {
+      if (!isPlaying) return;
+      const base = normalizeBridgeBase();
+      try {
+        const res = await fetch(`${base}/quote?symbol=${encodeURIComponent(currentSymbol)}&tf=${encodeURIComponent(currentTf)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const q = await res.json();
+        const ltp = Number(q.ltp || q.price || 0);
+        if (!Number.isFinite(ltp) || ltp <= 0) return;
+
+        currentPrice = Number(ltp.toFixed(2));
+        if (!candles.length) {
+          candles = [{ open: currentPrice, high: currentPrice, low: currentPrice, close: currentPrice, vol: Number(q.vol || 1000) }];
+          basePrice = currentPrice;
+        } else {
+          const last = { ...candles[candles.length - 1] };
+          last.close = currentPrice;
+          last.high = Math.max(last.high, currentPrice);
+          last.low = Math.min(last.low, currentPrice);
+          candles[candles.length - 1] = last;
+        }
+        updateTicker();
+        if (document.getElementById('autoTrackPrice').checked) {
+          applyAutoLevels(false);
+        }
+      } catch (err) {
+        showToast(`Live feed error: ${err.message}`, 'error');
+      }
+    }
+
+    function toggleTradingMode() {
+      tradingMode = tradingMode === 'paper' ? 'live' : 'paper';
+      try { localStorage.setItem(STORAGE.mode, tradingMode); } catch {}
+      const btn = document.getElementById('modeToggleBtn');
+      const placeBtn = document.querySelector('#tabTrade button[onclick="placePaperOrder()"]');
+      if (btn) {
+        btn.textContent = tradingMode === 'live' ? 'LIVE' : 'PAPER';
+        btn.className = tradingMode === 'live'
+          ? 'px-2.5 py-1.5 rounded-xl bg-tvred/20 border border-tvred/50 text-rose-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0'
+          : 'px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0';
+      }
+      if (placeBtn) {
+        placeBtn.textContent = tradingMode === 'live' ? 'Place LIVE Broker Order' : 'Place Paper Order';
+        placeBtn.className = tradingMode === 'live'
+          ? 'w-full py-3 rounded-xl bg-tvred hover:bg-red-500 text-white font-bold text-sm active:scale-95 transition'
+          : 'w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition';
+      }
+      startTickLoop();
+      showToast(tradingMode === 'live' ? 'LIVE mode active: polling bridge & routing real orders.' : 'Switched back to PAPER simulation.', tradingMode === 'live' ? 'error' : 'info');
+    }
+    async function placePaperOrder() {
+      const entry = parseFloat(document.getElementById('orderEntry').value) || 0;
+      const sl = parseFloat(document.getElementById('orderSL').value) || 0;
+      const target = parseFloat(document.getElementById('orderTarget').value) || 0;
+      const qty = parseInt(document.getElementById('orderQty').textContent.replace(/,/g, ''), 10) || 0;
+      if (qty <= 0) return showToast('Enter a valid Stop Loss & Risk for qty ≥ 1.', 'error');
+
+      if (tradingMode === 'live') {
+        const base = normalizeBridgeBase();
+        try {
+          const res = await fetch(`${base}/order`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              broker: 'Groww',
+              symbol: currentSymbol,
+              segment: 'delivery',
+              side: orderSide,
+              qty,
+              entry,
+              sl,
+              target,
+              timestamp: new Date().toISOString()
+            })
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+          showToast(`LIVE order sent (${orderSide} ${qty} ${currentSymbol})`, 'success');
+        } catch (err) {
+          showToast(`LIVE order failed: ${err.message}`, 'error');
+          return;
+        }
+      }
+
+      openPosition = { id: Date.now(), symbol: currentSymbol, side: orderSide, entry, sl, target, qty, mode: tradingMode };
+      localStorage.setItem(STORAGE.openPos, JSON.stringify(openPosition));
+      updateOpenPositionUI();
+      switchTab('chart');
+      drawChart();
+      showToast(`Opened ${tradingMode.toUpperCase()} ${orderSide} ${qty} ${currentSymbol} @ ₹${entry.toFixed(2)}`, 'success');
     }
 
     function toggleSimulation() {
@@ -895,11 +1025,14 @@
     }
 
     function saveNotes() {
+      bridgeUrl = normalizeBridgeBase();
       localStorage.setItem(STORAGE.notes, JSON.stringify({
+        bridgeUrl,
         broker: document.getElementById('notesBroker').value,
         text: document.getElementById('notesText').value
       }));
-      showToast('Notes saved.', 'success');
+      showToast('Bridge URL & notes saved.', 'success');
+      if (tradingMode === 'live') startTickLoop();
     }
 
     window.addEventListener('DOMContentLoaded', () => {
@@ -907,8 +1040,13 @@
       try { closedTrades = JSON.parse(localStorage.getItem(STORAGE.closed) || '[]'); } catch { closedTrades = []; }
       try {
         const notes = JSON.parse(localStorage.getItem(STORAGE.notes) || '{}');
+        if (notes.bridgeUrl) { bridgeUrl = notes.bridgeUrl; document.getElementById('bridgeUrl').value = notes.bridgeUrl; }
         if (notes.broker) document.getElementById('notesBroker').value = notes.broker;
         if (notes.text) document.getElementById('notesText').value = notes.text;
+      } catch {}
+      try {
+        const savedMode = localStorage.getItem(STORAGE.mode);
+        if (savedMode === 'live') toggleTradingMode();
       } catch {}
 
       candles = generateCandles(90);
