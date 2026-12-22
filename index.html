@@ -359,6 +359,7 @@
     let isPlaying = true;
     let tickTimer = null;
     let livePollTimer = null;
+    let liveErrorCount = 0;
     let tradingMode = 'paper';
     let bridgeUrl = 'http://127.0.0.1:8000';
     let orderSide = 'BUY';
@@ -666,10 +667,11 @@
       const base = normalizeBridgeBase();
       try {
         const res = await fetch(`${base}/quote?symbol=${encodeURIComponent(currentSymbol)}&tf=${encodeURIComponent(currentTf)}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const q = await res.json();
+        const q = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(q.detail || `HTTP ${res.status}`);
         const ltp = Number(q.ltp || q.price || 0);
-        if (!Number.isFinite(ltp) || ltp <= 0) return;
+        if (!Number.isFinite(ltp) || ltp <= 0) throw new Error('Invalid LTP in /quote response');
+        liveErrorCount = 0;
         currentPrice = Number(ltp.toFixed(2));
         if (!candles.length) {
           candles = [{ open: currentPrice, high: currentPrice, low: currentPrice, close: currentPrice, vol: Number(q.vol || 1000) }];
@@ -685,14 +687,23 @@
         updateTicker();
         if (document.getElementById('autoTrackPrice').checked) applyAutoLevels(false);
       } catch (err) {
-        setBridgeBadge('Bridge: Error', false);
-        showToast(`Live feed error: ${err.message}`, 'error');
+        liveErrorCount += 1;
+        setBridgeBadge(`Bridge: Err (${err.message.slice(0, 18)})`, false);
+        if (liveErrorCount === 1) {
+          showToast(`Live feed error: ${err.message}`, 'error');
+        }
+        if (liveErrorCount >= 5 && livePollTimer) {
+          clearInterval(livePollTimer);
+          livePollTimer = null;
+          showToast('Live polling paused after 5 errors. Fix bridge & click Test Bridge.', 'error');
+        }
       }
     }
 
     function startTickLoop() {
       if (tickTimer) clearInterval(tickTimer);
       if (livePollTimer) clearInterval(livePollTimer);
+      liveErrorCount = 0;
       if (tradingMode === 'live') {
         livePollTimer = setInterval(pollLiveQuote, 1500);
         pollLiveQuote();
