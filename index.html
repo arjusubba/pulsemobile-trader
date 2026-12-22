@@ -106,7 +106,7 @@
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <span id="bannerPnl" class="text-sm font-mono font-bold text-tvgreen">+₹0.00</span>
-          <button onclick="closeOpenPosition()" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">Close</button>
+          <button onclick="closeOpenPosition('Manual')" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">Close</button>
         </div>
       </div>
 
@@ -126,7 +126,6 @@
           </button>
         </div>
 
-        <!-- Compact Factor Chips -->
         <div class="grid grid-cols-4 gap-1.5 text-[10px] font-mono">
           <div class="rounded-lg bg-tvbg border border-slate-800 px-2 py-1 flex items-center justify-between">
             <span class="text-slate-500">RSI</span>
@@ -157,7 +156,7 @@
         <button data-ind="tradeLines" onclick="toggleOverlay('tradeLines')" class="ind-pill px-2.5 py-1 rounded-full text-[10px] font-mono border bg-emerald-500/20 text-emerald-300 border-emerald-500/40 whitespace-nowrap">Entry/SL/TGT</button>
       </div>
 
-      <!-- Resilient Canvas Chart Container (Never disappears after trades) -->
+      <!-- Resilient Canvas Chart Container -->
       <div class="rounded-2xl bg-tvcard border border-slate-800 overflow-hidden shadow-lg relative">
         <div class="w-full h-[54vh] min-h-[320px] max-h-[500px] relative">
           <canvas id="chartCanvas" class="w-full h-full block select-none"></canvas>
@@ -175,7 +174,7 @@
       </div>
     </section>
 
-    <!-- TAB 2: CODE / SIGNALS -->
+    <!-- TAB 2: RULES -->
     <section id="tabCode" class="hidden space-y-4">
       <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
         <div class="flex items-center justify-between">
@@ -204,8 +203,8 @@
 
         <label class="flex items-center justify-between p-3 rounded-xl bg-tvbg border border-slate-800 text-xs cursor-pointer">
           <div>
-            <div class="font-semibold text-white">Auto-Close on SL or Target Hit (Paper Mode)</div>
-            <div class="text-[11px] text-slate-400">Simulates disciplined risk management on live ticks</div>
+            <div class="font-semibold text-white">Auto-Close on SL or Target Hit (Paper Mode Only)</div>
+            <div class="text-[11px] text-slate-400">Disabled in LIVE mode so broker fills stay authoritative</div>
           </div>
           <input id="autoCloseSlTgt" type="checkbox" checked class="w-4 h-4 accent-sky-400" />
         </label>
@@ -216,7 +215,7 @@
     <section id="tabTrade" class="hidden space-y-4">
       <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3.5">
         <div class="flex items-center justify-between">
-          <h2 class="text-sm font-bold text-white">Paper Order Ticket</h2>
+          <h2 class="text-sm font-bold text-white">Order Ticket</h2>
           <span id="rrBadge" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-tvgreen border border-emerald-500/30">1:2 RR</span>
         </div>
 
@@ -265,7 +264,12 @@
           <span id="orderQty" class="text-xl font-mono font-bold text-sky-300">0</span>
         </div>
 
-        <button onclick="placePaperOrder()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
+        <label id="liveConfirmWrap" class="hidden items-center gap-2 rounded-xl bg-rose-950/50 border border-tvred/40 px-3 py-2 text-xs text-rose-200 cursor-pointer">
+          <input id="liveConfirmCheck" type="checkbox" class="rounded accent-rose-400" />
+          <span>I confirm sending a real-money order through the Groww bridge</span>
+        </label>
+
+        <button id="placeOrderBtn" onclick="submitOrder()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
           Place Paper Order
         </button>
       </div>
@@ -284,10 +288,13 @@
       </div>
     </section>
 
-    <!-- TAB 4: NOTES -->
+    <!-- TAB 4: NOTES / BRIDGE -->
     <section id="tabApi" class="hidden space-y-4">
       <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
-        <h2 class="text-sm font-bold text-white">Live Bridge &amp; Session Notes</h2>
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-bold text-white">Live Bridge &amp; Session Notes</h2>
+          <span id="bridgeStatusBadge" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-slate-800 text-slate-400 border border-slate-700">Bridge: Unchecked</span>
+        </div>
         <input id="bridgeUrl" type="url" placeholder="Bridge URL (e.g. http://127.0.0.1:8000)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
         <input id="notesBroker" type="text" placeholder="Broker label (e.g. Groww Live)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 text-sm text-white focus:border-sky-400 focus:outline-none" />
         <textarea id="notesText" rows="4" placeholder="Write your 10:15 AM Roof/Floor observations..." class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 text-sm text-white focus:border-sky-400 focus:outline-none"></textarea>
@@ -342,13 +349,7 @@
       'TCS': { price: 4165.80, vol: 14.0 }
     };
 
-    const overlays = {
-      ema20: true,
-      ema50: true,
-      vwap: true,
-      zones: true,
-      tradeLines: true
-    };
+    const overlays = { ema20: true, ema50: true, vwap: true, zones: true, tradeLines: true };
 
     let candles = [];
     let currentSymbol = 'NIFTY 50';
@@ -376,7 +377,7 @@
       el.className = `px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl text-center transition-opacity duration-300 ${colors[type] || colors.info}`;
       el.textContent = msg;
       wrap.appendChild(el);
-      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2400);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 2600);
     }
 
     function generateCandles(count = 90) {
@@ -389,13 +390,7 @@
         const close = Math.max(1, open + drift);
         const high = Math.max(open, close) + Math.random() * preset.vol * 0.45;
         const low = Math.max(0.5, Math.min(open, close) - Math.random() * preset.vol * 0.45);
-        out.push({
-          open: Number(open.toFixed(2)),
-          high: Number(high.toFixed(2)),
-          low: Number(low.toFixed(2)),
-          close: Number(close.toFixed(2)),
-          vol: Math.round(500 + Math.random() * 2500)
-        });
+        out.push({ open: +open.toFixed(2), high: +high.toFixed(2), low: +low.toFixed(2), close: +close.toFixed(2), vol: Math.round(500 + Math.random() * 2500) });
         p = close;
       }
       basePrice = out[0].open;
@@ -403,7 +398,6 @@
       return out;
     }
 
-    // --- Technical Indicator Math ---
     function calcEMA(values, period) {
       const k = 2 / (period + 1);
       const out = [];
@@ -420,12 +414,10 @@
       let gains = 0, losses = 0;
       for (let i = closes.length - period; i < closes.length; i++) {
         const diff = closes[i] - closes[i - 1];
-        if (diff >= 0) gains += diff;
-        else losses += Math.abs(diff);
+        if (diff >= 0) gains += diff; else losses += Math.abs(diff);
       }
       if (losses === 0) return 100;
-      const rs = (gains / period) / (losses / period);
-      return Number((100 - 100 / (1 + rs)).toFixed(1));
+      return Number((100 - 100 / (1 + (gains / period) / (losses / period))).toFixed(1));
     }
 
     function calcMACD(closes) {
@@ -433,12 +425,8 @@
       const ema26 = calcEMA(closes, 26);
       const macdLine = closes.map((_, i) => ema12[i] - ema26[i]);
       const signalLine = calcEMA(macdLine, 9);
-      const lastIdx = closes.length - 1;
-      return {
-        macd: macdLine[lastIdx] || 0,
-        signal: signalLine[lastIdx] || 0,
-        hist: (macdLine[lastIdx] || 0) - (signalLine[lastIdx] || 0)
-      };
+      const last = closes.length - 1;
+      return { hist: (macdLine[last] || 0) - (signalLine[last] || 0) };
     }
 
     function calcATR(data, period = 14) {
@@ -454,28 +442,21 @@
 
     function calcVWAP(data) {
       let pv = 0, v = 0;
-      const out = [];
-      for (let i = 0; i < data.length; i++) {
-        const typical = (data[i].high + data[i].low + data[i].close) / 3;
-        const vol = data[i].vol || 1000;
+      return data.map(c => {
+        const typical = (c.high + c.low + c.close) / 3;
+        const vol = c.vol || 1000;
         pv += typical * vol;
         v += vol;
-        out.push(v > 0 ? pv / v : typical);
-      }
-      return out;
+        return v > 0 ? pv / v : typical;
+      });
     }
 
     function detectPattern(data) {
       if (data.length < 2) return 'NONE';
-      const last = data[data.length - 1];
-      const prev = data[data.length - 2];
+      const last = data[data.length - 1], prev = data[data.length - 2];
       const range = Math.max(0.01, last.high - last.low);
       const body = Math.abs(last.close - last.open);
-      const upper = last.high - Math.max(last.open, last.close);
-      const lower = Math.min(last.open, last.close) - last.low;
       if (body / range < 0.18) return 'DOJI';
-      if (lower >= range * 0.55 && upper <= range * 0.22) return 'HAMMER';
-      if (upper >= range * 0.55 && lower <= range * 0.22) return 'SHOOTING_STAR';
       if (prev.close < prev.open && last.close > last.open && last.close >= prev.open) return 'BULL_ENGULF';
       if (prev.close > prev.open && last.close < last.open && last.close <= prev.open) return 'BEAR_ENGULF';
       return 'NEUTRAL';
@@ -484,55 +465,43 @@
     function updateForecast() {
       if (!candles.length) return;
       const closes = candles.map(c => c.close);
-      const ema20 = calcEMA(closes, 20);
-      const ema50 = calcEMA(closes, 50);
-      const vwapArr = calcVWAP(candles);
+      const e20 = calcEMA(closes, 20).slice(-1)[0];
+      const e50 = calcEMA(closes, 50).slice(-1)[0];
+      const vwap = calcVWAP(candles).slice(-1)[0];
       const rsi = calcRSI(closes, 14);
       const macd = calcMACD(closes);
       const atr = calcATR(candles, 14);
       const pattern = detectPattern(candles);
-
-      const e20 = ema20[ema20.length - 1];
-      const e50 = ema50[ema50.length - 1];
-      const vwap = vwapArr[vwapArr.length - 1];
       const rr = Math.max(0.5, parseFloat(document.getElementById('orderRR').value) || 2);
 
-      // Multi-factor confluence scoring (0..100)
-      let bullScore = 0, bearScore = 0;
-      if (e20 > e50) bullScore += 25; else bearScore += 25;
-      if (currentPrice >= vwap) bullScore += 25; else bearScore += 25;
-      if (macd.hist > 0) bullScore += 20; else bearScore += 20;
-      if (rsi >= 45 && rsi <= 70) bullScore += 15;
-      if (rsi <= 55 && rsi >= 30) bearScore += 15;
-      if (['HAMMER', 'BULL_ENGULF'].includes(pattern)) bullScore += 15;
-      if (['SHOOTING_STAR', 'BEAR_ENGULF'].includes(pattern)) bearScore += 15;
+      let bull = 0, bear = 0;
+      if (e20 > e50) bull += 25; else bear += 25;
+      if (currentPrice >= vwap) bull += 25; else bear += 25;
+      if (macd.hist > 0) bull += 20; else bear += 20;
+      if (rsi >= 45 && rsi <= 70) bull += 15;
+      if (rsi <= 55 && rsi >= 30) bear += 15;
+      if (pattern === 'BULL_ENGULF') bull += 15;
+      if (pattern === 'BEAR_ENGULF') bear += 15;
 
       const reqConf = document.getElementById('filterConfluence').checked ? 65 : 50;
       const blockExtreme = document.getElementById('filterRsiExtreme').checked;
 
-      let side = 'WAIT';
-      let score = Math.max(bullScore, bearScore);
-      let sl = 0, target = 0;
-      let reason = 'Confluence below threshold; wait for clearer alignment.';
+      let side = 'WAIT', sl = 0, target = 0, reason = 'Confluence below threshold; wait for clearer alignment.';
+      const score = Math.max(bull, bear);
 
-      if (bullScore >= reqConf && bullScore > bearScore && !(blockExtreme && rsi > 72)) {
+      if (bull >= reqConf && bull > bear && !(blockExtreme && rsi > 72)) {
         side = 'BUY';
         sl = Number((currentPrice - atr * 1.2).toFixed(2));
         target = Number((currentPrice + (currentPrice - sl) * rr).toFixed(2));
         reason = 'EMA20>EMA50, VWAP & momentum support LONG with ATR stop.';
-      } else if (bearScore >= reqConf && bearScore > bullScore && !(blockExtreme && rsi < 28)) {
+      } else if (bear >= reqConf && bear > bull && !(blockExtreme && rsi < 28)) {
         side = 'SELL';
         sl = Number((currentPrice + atr * 1.2).toFixed(2));
         target = Number((currentPrice - (sl - currentPrice) * rr).toFixed(2));
         reason = 'EMA20<EMA50, VWAP & momentum support SHORT with ATR stop.';
-      } else if (pattern === 'DOJI') {
-        reason = 'Doji / indecision candle; skip entry.';
-      } else if (blockExtreme && (rsi > 72 || rsi < 28)) {
-        reason = `RSI extreme (${rsi}) — filtered out to avoid chasing.`;
       }
 
       latestForecast = { side, sl, target, atr, score, pattern, reason };
-
       const badge = document.getElementById('forecastBadge');
       badge.textContent = side === 'BUY' ? 'SUGGEST: BUY' : side === 'SELL' ? 'SUGGEST: SELL' : 'WAIT / NEUTRAL';
       badge.className = side === 'BUY'
@@ -540,61 +509,46 @@
         : side === 'SELL'
           ? 'px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-tvred/20 text-rose-300 border border-tvred/40'
           : 'px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-amber-500/20 text-amber-300 border border-amber-500/40';
-
       document.getElementById('forecastScore').textContent = `Confluence: ${score}%`;
       document.getElementById('forecastPattern').textContent = `Pattern: ${pattern}`;
       document.getElementById('forecastReason').textContent = reason;
-
       document.getElementById('factorRsi').textContent = rsi.toFixed(0);
-      document.getElementById('factorRsi').className = `font-bold ${rsi > 70 ? 'text-rose-400' : rsi < 30 ? 'text-emerald-400' : 'text-slate-200'}`;
       document.getElementById('factorMacd').textContent = macd.hist >= 0 ? '+UP' : '-DN';
-      document.getElementById('factorMacd').className = `font-bold ${macd.hist >= 0 ? 'text-tvgreen' : 'text-tvred'}`;
       document.getElementById('factorVwap').textContent = currentPrice >= vwap ? 'ABOVE' : 'BELOW';
-      document.getElementById('factorVwap').className = `font-bold ${currentPrice >= vwap ? 'text-tvgreen' : 'text-tvred'}`;
       document.getElementById('factorAtr').textContent = atr.toFixed(1);
     }
 
     function applyForecastToTicket() {
-      if (latestForecast.side === 'WAIT') {
-        showToast('Forecast is neutral; using ATR auto-levels in Trade tab.', 'info');
+      if (latestForecast.side !== 'WAIT') {
+        setOrderSide(latestForecast.side);
+        document.getElementById('orderEntry').value = currentPrice.toFixed(2);
+        document.getElementById('orderSL').value = latestForecast.sl.toFixed(2);
+        document.getElementById('orderTarget').value = latestForecast.target.toFixed(2);
+        recalcOrder(false);
+      } else {
         applyAutoLevels(false);
-        switchTab('trade');
-        return;
       }
-      setOrderSide(latestForecast.side);
-      document.getElementById('orderEntry').value = currentPrice.toFixed(2);
-      document.getElementById('orderSL').value = latestForecast.sl.toFixed(2);
-      document.getElementById('orderTarget').value = latestForecast.target.toFixed(2);
-      recalcOrder(false);
       switchTab('trade');
       drawChart();
-      showToast(`Applied ${latestForecast.side} ATR forecast.`, 'success');
     }
 
     function toggleOverlay(key) {
       overlays[key] = !overlays[key];
-      document.querySelectorAll('.ind-pill').forEach(btn => {
-        const active = overlays[btn.dataset.ind];
-        btn.classList.toggle('opacity-40', !active);
-      });
+      document.querySelectorAll('.ind-pill').forEach(btn => btn.classList.toggle('opacity-40', !overlays[btn.dataset.ind]));
       drawChart();
     }
 
-    // --- Resilient HTML5 Canvas Renderer ---
     function drawChart() {
       const canvas = document.getElementById('chartCanvas');
       if (!canvas || !candles.length) return;
       const parent = canvas.parentElement;
-      const w = parent.clientWidth;
-      const h = parent.clientHeight;
+      const w = parent.clientWidth, h = parent.clientHeight;
       if (w <= 0 || h <= 0) return;
-
       const dpr = window.devicePixelRatio || 1;
       canvas.width = Math.floor(w * dpr);
       canvas.height = Math.floor(h * dpr);
       const ctx = canvas.getContext('2d');
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
       ctx.fillStyle = '#131722';
       ctx.fillRect(0, 0, w, h);
 
@@ -603,7 +557,6 @@
       const ema20All = calcEMA(closes, 20).slice(-60);
       const ema50All = calcEMA(closes, 50).slice(-60);
       const vwapAll = calcVWAP(candles).slice(-60);
-
       const recent12 = candles.slice(-12);
       const roof = recent12.length ? Math.max(...recent12.map(c => c.high)) : currentPrice;
       const floor = recent12.length ? Math.min(...recent12.map(c => c.low)) : currentPrice;
@@ -612,79 +565,55 @@
       if (overlays.zones) vals.push(roof, floor);
       if (overlays.tradeLines && openPosition) vals.push(openPosition.entry, openPosition.sl, openPosition.target);
 
-      const minP = Math.min(...vals);
-      const maxP = Math.max(...vals);
+      const minP = Math.min(...vals), maxP = Math.max(...vals);
       const pad = Math.max(1, (maxP - minP) * 0.1);
-      const topP = maxP + pad;
-      const botP = minP - pad;
-      const plotW = w - 68;
-      const plotH = h - 28;
+      const topP = maxP + pad, botP = minP - pad;
+      const plotW = w - 68, plotH = h - 28;
       const toY = p => 12 + ((topP - p) / Math.max(0.01, topP - botP)) * (plotH - 12);
 
-      // Grid
       ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
-      ctx.lineWidth = 1;
       for (let i = 0; i <= 5; i++) {
         const y = 12 + (i / 5) * (plotH - 12);
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
-        const price = topP - (i / 5) * (topP - botP);
-        ctx.fillStyle = '#64748b';
-        ctx.font = '10px ui-monospace, monospace';
-        ctx.fillText(price.toFixed(0), plotW + 6, y + 3);
+        ctx.fillStyle = '#64748b'; ctx.font = '10px ui-monospace, monospace';
+        ctx.fillText((topP - (i / 5) * (topP - botP)).toFixed(0), plotW + 6, y + 3);
       }
 
-      // 10:15 Roof / Floor Zones
       if (overlays.zones) {
-        const yR = toY(roof), yF = toY(floor);
         ctx.setLineDash([4, 4]);
         ctx.strokeStyle = 'rgba(239, 68, 68, 0.7)';
-        ctx.beginPath(); ctx.moveTo(0, yR); ctx.lineTo(plotW, yR); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, toY(roof)); ctx.lineTo(plotW, toY(roof)); ctx.stroke();
         ctx.strokeStyle = 'rgba(34, 197, 94, 0.7)';
-        ctx.beginPath(); ctx.moveTo(0, yF); ctx.lineTo(plotW, yF); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, toY(floor)); ctx.lineTo(plotW, toY(floor)); ctx.stroke();
         ctx.setLineDash([]);
       }
 
-      // Candles
       const step = plotW / visible.length;
       const bodyW = Math.max(2.5, step * 0.62);
       visible.forEach((c, i) => {
         const x = i * step + step * 0.5;
-        const bull = c.close >= c.open;
-        const col = bull ? '#22c55e' : '#ef4444';
-        ctx.strokeStyle = col;
-        ctx.fillStyle = col;
-        ctx.lineWidth = 1.4;
+        const col = c.close >= c.open ? '#22c55e' : '#ef4444';
+        ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 1.4;
         ctx.beginPath(); ctx.moveTo(x, toY(c.high)); ctx.lineTo(x, toY(c.low)); ctx.stroke();
         const yO = toY(c.open), yC = toY(c.close);
         ctx.fillRect(x - bodyW / 2, Math.min(yO, yC), bodyW, Math.max(2, Math.abs(yC - yO)));
       });
 
-      const drawSeries = (arr, color, width = 1.6) => {
-        ctx.strokeStyle = color;
-        ctx.lineWidth = width;
-        ctx.beginPath();
-        arr.forEach((v, i) => {
-          const x = i * step + step * 0.5;
-          const y = toY(v);
-          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        });
+      const drawSeries = (arr, color) => {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.beginPath();
+        arr.forEach((v, i) => { const x = i * step + step * 0.5, y = toY(v); i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); });
         ctx.stroke();
       };
+      if (overlays.ema20) drawSeries(ema20All, '#38bdf8');
+      if (overlays.ema50) drawSeries(ema50All, '#f59e0b');
+      if (overlays.vwap) drawSeries(vwapAll, '#c084fc');
 
-      if (overlays.ema20) drawSeries(ema20All, '#38bdf8', 1.6);
-      if (overlays.ema50) drawSeries(ema50All, '#f59e0b', 1.6);
-      if (overlays.vwap) drawSeries(vwapAll, '#c084fc', 1.4);
-
-      // Open Position Lines
       if (overlays.tradeLines && openPosition) {
         const drawLevel = (p, color, label) => {
           const y = toY(p);
-          ctx.setLineDash([5, 3]);
-          ctx.strokeStyle = color;
+          ctx.setLineDash([5, 3]); ctx.strokeStyle = color;
           ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(plotW, y); ctx.stroke();
-          ctx.setLineDash([]);
-          ctx.fillStyle = color;
-          ctx.font = 'bold 10px ui-monospace, monospace';
+          ctx.setLineDash([]); ctx.fillStyle = color; ctx.font = 'bold 10px ui-monospace, monospace';
           ctx.fillText(label, 6, y - 4);
         };
         drawLevel(openPosition.entry, '#38bdf8', `ENTRY ${openPosition.entry.toFixed(1)}`);
@@ -700,41 +629,22 @@
       el.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
       el.className = `font-semibold ${pct >= 0 ? 'text-tvgreen' : 'text-tvred'}`;
       updateForecast();
-      checkAutoSlTarget();
+      if (tradingMode === 'paper') checkAutoSlTarget();
       updateOpenPositionUI();
       drawChart();
     }
 
-    function startTickLoop() {
-      if (tickTimer) clearInterval(tickTimer);
-      if (livePollTimer) clearInterval(livePollTimer);
-
-      if (tradingMode === 'live') {
-        livePollTimer = setInterval(pollLiveQuote, 1500);
-        pollLiveQuote();
-        return;
-      }
-
-      tickTimer = setInterval(() => {
-        if (!isPlaying || !candles.length) return;
-        const preset = SYMBOLS[currentSymbol] || SYMBOLS['NIFTY 50'];
-        const tick = (Math.random() - 0.495) * (preset.vol * 0.25);
-        currentPrice = Math.max(1, Number((currentPrice + tick).toFixed(2)));
-        const last = { ...candles[candles.length - 1] };
-        last.close = currentPrice;
-        last.high = Math.max(last.high, currentPrice);
-        last.low = Math.min(last.low, currentPrice);
-        candles[candles.length - 1] = last;
-        updateTicker();
-        if (document.getElementById('autoTrackPrice').checked) {
-          applyAutoLevels(false);
-        }
-      }, 1400);
+    function normalizeBridgeBase() {
+      return (document.getElementById('bridgeUrl')?.value || bridgeUrl || '').trim().replace(/\/+$/, '') || 'http://127.0.0.1:8000';
     }
 
-    function normalizeBridgeBase() {
-      const raw = (document.getElementById('bridgeUrl')?.value || bridgeUrl || '').trim().replace(/\/+$/, '');
-      return raw || 'http://127.0.0.1:8000';
+    function setBridgeBadge(text, ok) {
+      const el = document.getElementById('bridgeStatusBadge');
+      if (!el) return;
+      el.textContent = text;
+      el.className = ok
+        ? 'px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-tvgreen border border-emerald-500/40'
+        : 'px-2 py-0.5 rounded-full text-[10px] font-mono bg-rose-500/15 text-rose-300 border border-rose-500/40';
     }
 
     async function testBridgeHealth() {
@@ -743,8 +653,10 @@
         const res = await fetch(`${base}/health`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-        showToast(`Bridge OK (token: ${data.token_configured ? 'ready' : 'missing'})`, 'success');
+        setBridgeBadge(data.token_configured ? 'Bridge: Ready' : 'Bridge: No Token', Boolean(data.token_configured));
+        showToast(`Bridge OK (token: ${data.token_configured ? 'ready' : 'missing'})`, data.token_configured ? 'success' : 'error');
       } catch (err) {
+        setBridgeBadge('Bridge: Offline', false);
         showToast(`Bridge unreachable: ${err.message}`, 'error');
       }
     }
@@ -758,7 +670,6 @@
         const q = await res.json();
         const ltp = Number(q.ltp || q.price || 0);
         if (!Number.isFinite(ltp) || ltp <= 0) return;
-
         currentPrice = Number(ltp.toFixed(2));
         if (!candles.length) {
           candles = [{ open: currentPrice, high: currentPrice, low: currentPrice, close: currentPrice, vol: Number(q.vol || 1000) }];
@@ -770,36 +681,67 @@
           last.low = Math.min(last.low, currentPrice);
           candles[candles.length - 1] = last;
         }
+        setBridgeBadge('Bridge: Live', true);
         updateTicker();
-        if (document.getElementById('autoTrackPrice').checked) {
-          applyAutoLevels(false);
-        }
+        if (document.getElementById('autoTrackPrice').checked) applyAutoLevels(false);
       } catch (err) {
+        setBridgeBadge('Bridge: Error', false);
         showToast(`Live feed error: ${err.message}`, 'error');
       }
+    }
+
+    function startTickLoop() {
+      if (tickTimer) clearInterval(tickTimer);
+      if (livePollTimer) clearInterval(livePollTimer);
+      if (tradingMode === 'live') {
+        livePollTimer = setInterval(pollLiveQuote, 1500);
+        pollLiveQuote();
+        return;
+      }
+      tickTimer = setInterval(() => {
+        if (!isPlaying || !candles.length) return;
+        const preset = SYMBOLS[currentSymbol] || SYMBOLS['NIFTY 50'];
+        const tick = (Math.random() - 0.495) * (preset.vol * 0.25);
+        currentPrice = Math.max(1, Number((currentPrice + tick).toFixed(2)));
+        const last = { ...candles[candles.length - 1] };
+        last.close = currentPrice;
+        last.high = Math.max(last.high, currentPrice);
+        last.low = Math.min(last.low, currentPrice);
+        candles[candles.length - 1] = last;
+        updateTicker();
+        if (document.getElementById('autoTrackPrice').checked) applyAutoLevels(false);
+      }, 1400);
     }
 
     function toggleTradingMode() {
       tradingMode = tradingMode === 'paper' ? 'live' : 'paper';
       try { localStorage.setItem(STORAGE.mode, tradingMode); } catch {}
       const btn = document.getElementById('modeToggleBtn');
-      const placeBtn = document.querySelector('#tabTrade button[onclick="placePaperOrder()"]');
-      if (btn) {
-        btn.textContent = tradingMode === 'live' ? 'LIVE' : 'PAPER';
-        btn.className = tradingMode === 'live'
-          ? 'px-2.5 py-1.5 rounded-xl bg-tvred/20 border border-tvred/50 text-rose-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0'
-          : 'px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0';
-      }
-      if (placeBtn) {
-        placeBtn.textContent = tradingMode === 'live' ? 'Place LIVE Broker Order' : 'Place Paper Order';
-        placeBtn.className = tradingMode === 'live'
-          ? 'w-full py-3 rounded-xl bg-tvred hover:bg-red-500 text-white font-bold text-sm active:scale-95 transition'
-          : 'w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition';
+      const placeBtn = document.getElementById('placeOrderBtn');
+      const confirmWrap = document.getElementById('liveConfirmWrap');
+      const confirmCheck = document.getElementById('liveConfirmCheck');
+      if (confirmCheck) confirmCheck.checked = false;
+
+      if (tradingMode === 'live') {
+        btn.textContent = 'LIVE';
+        btn.className = 'px-2.5 py-1.5 rounded-xl bg-tvred/20 border border-tvred/50 text-rose-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0';
+        placeBtn.textContent = 'Place LIVE Broker Order';
+        placeBtn.className = 'w-full py-3 rounded-xl bg-tvred hover:bg-red-500 text-white font-bold text-sm active:scale-95 transition';
+        confirmWrap.classList.remove('hidden');
+        confirmWrap.classList.add('flex');
+      } else {
+        btn.textContent = 'PAPER';
+        btn.className = 'px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0';
+        placeBtn.textContent = 'Place Paper Order';
+        placeBtn.className = 'w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition';
+        confirmWrap.classList.add('hidden');
+        confirmWrap.classList.remove('flex');
       }
       startTickLoop();
-      showToast(tradingMode === 'live' ? 'LIVE mode active: polling bridge & routing real orders.' : 'Switched back to PAPER simulation.', tradingMode === 'live' ? 'error' : 'info');
+      showToast(tradingMode === 'live' ? 'LIVE mode active: polling bridge & guarding real orders.' : 'Switched back to PAPER simulation.', tradingMode === 'live' ? 'error' : 'info');
     }
-    async function placePaperOrder() {
+
+    async function submitOrder() {
       const entry = parseFloat(document.getElementById('orderEntry').value) || 0;
       const sl = parseFloat(document.getElementById('orderSL').value) || 0;
       const target = parseFloat(document.getElementById('orderTarget').value) || 0;
@@ -807,6 +749,9 @@
       if (qty <= 0) return showToast('Enter a valid Stop Loss & Risk for qty ≥ 1.', 'error');
 
       if (tradingMode === 'live') {
+        if (!document.getElementById('liveConfirmCheck')?.checked) {
+          return showToast('Tick the LIVE confirmation checkbox before routing a real order.', 'error');
+        }
         const base = normalizeBridgeBase();
         try {
           const res = await fetch(`${base}/order`, {
@@ -817,16 +762,14 @@
               symbol: currentSymbol,
               segment: 'delivery',
               side: orderSide,
-              qty,
-              entry,
-              sl,
-              target,
+              qty, entry, sl, target,
               timestamp: new Date().toISOString()
             })
           });
           const data = await res.json().catch(() => ({}));
           if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
-          showToast(`LIVE order sent (${orderSide} ${qty} ${currentSymbol})`, 'success');
+          document.getElementById('liveConfirmCheck').checked = false;
+          showToast(`LIVE order sent: ${data.order_id || 'OK'}`, 'success');
         } catch (err) {
           showToast(`LIVE order failed: ${err.message}`, 'error');
           return;
@@ -884,11 +827,7 @@
       applyAutoLevels(false);
     }
 
-    function quickOrder(side) {
-      setOrderSide(side);
-      applyAutoLevels(true);
-      switchTab('trade');
-    }
+    function quickOrder(side) { setOrderSide(side); applyAutoLevels(true); switchTab('trade'); }
 
     function applyAutoLevels(notify = false) {
       const atr = latestForecast.atr || (SYMBOLS[currentSymbol]?.vol * 0.6) || 10;
@@ -910,90 +849,43 @@
       const rr = Math.max(0.5, parseFloat(document.getElementById('orderRR').value) || 2);
       const dist = Math.abs(entry - sl);
       if (autoTarget && entry > 0 && sl > 0 && dist > 0) {
-        const tgt = orderSide === 'BUY' ? entry + dist * rr : entry - dist * rr;
-        document.getElementById('orderTarget').value = tgt.toFixed(2);
+        document.getElementById('orderTarget').value = (orderSide === 'BUY' ? entry + dist * rr : entry - dist * rr).toFixed(2);
       }
       const target = parseFloat(document.getElementById('orderTarget').value) || 0;
       const qty = dist > 0 ? Math.floor(maxRisk / dist) : 0;
-      const profit = qty * Math.abs(target - entry);
       document.getElementById('headerRiskBadge').textContent = `Risk: ₹${Math.round(maxRisk).toLocaleString('en-IN')}`;
       document.getElementById('rrBadge').textContent = `1:${rr} RR`;
       document.getElementById('orderRiskPts').textContent = `SL Distance: ${dist.toFixed(2)} pts`;
       document.getElementById('orderQty').textContent = qty.toLocaleString('en-IN');
-      document.getElementById('orderEstProfit').textContent = `Est. Profit: ₹${Math.round(profit).toLocaleString('en-IN')}`;
-    }
-
-    function placePaperOrder() {
-      const entry = parseFloat(document.getElementById('orderEntry').value) || 0;
-      const sl = parseFloat(document.getElementById('orderSL').value) || 0;
-      const target = parseFloat(document.getElementById('orderTarget').value) || 0;
-      const qty = parseInt(document.getElementById('orderQty').textContent.replace(/,/g, ''), 10) || 0;
-      if (qty <= 0) return showToast('Enter a valid Stop Loss & Risk for qty ≥ 1.', 'error');
-
-      openPosition = { id: Date.now(), symbol: currentSymbol, side: orderSide, entry, sl, target, qty };
-      localStorage.setItem(STORAGE.openPos, JSON.stringify(openPosition));
-      updateOpenPositionUI();
-      switchTab('chart');
-      drawChart();
-      showToast(`Opened ${orderSide} ${qty} ${currentSymbol} @ ₹${entry.toFixed(2)}`, 'success');
+      document.getElementById('orderEstProfit').textContent = `Est. Profit: ₹${Math.round(qty * Math.abs(target - entry)).toLocaleString('en-IN')}`;
     }
 
     function checkAutoSlTarget() {
       if (!openPosition || !document.getElementById('autoCloseSlTgt').checked) return;
       const hitSl = openPosition.side === 'BUY' ? currentPrice <= openPosition.sl : currentPrice >= openPosition.sl;
       const hitTgt = openPosition.side === 'BUY' ? currentPrice >= openPosition.target : currentPrice <= openPosition.target;
-      if (hitSl || hitTgt) {
-        closeOpenPosition(hitTgt ? 'Target Hit' : 'SL Hit');
-      }
+      if (hitSl || hitTgt) closeOpenPosition(hitTgt ? 'Target Hit' : 'SL Hit');
     }
 
     function closeOpenPosition(reason = 'Manual') {
       if (!openPosition) return;
-      const pnl = openPosition.side === 'BUY'
-        ? (currentPrice - openPosition.entry) * openPosition.qty
-        : (openPosition.entry - currentPrice) * openPosition.qty;
-
-      closedTrades.unshift({
-        ...openPosition,
-        exit: Number(currentPrice.toFixed(2)),
-        pnl: Number(pnl.toFixed(2)),
-        reason
-      });
+      const pnl = openPosition.side === 'BUY' ? (currentPrice - openPosition.entry) * openPosition.qty : (openPosition.entry - currentPrice) * openPosition.qty;
+      closedTrades.unshift({ ...openPosition, exit: +currentPrice.toFixed(2), pnl: +pnl.toFixed(2), reason });
       openPosition = null;
       localStorage.removeItem(STORAGE.openPos);
       localStorage.setItem(STORAGE.closed, JSON.stringify(closedTrades));
-      updateOpenPositionUI();
-      renderClosedTrades();
-      drawChart();
+      updateOpenPositionUI(); renderClosedTrades(); drawChart();
       showToast(`${reason}: ${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)}`, pnl >= 0 ? 'success' : 'error');
     }
 
     function updateOpenPositionUI() {
       const card = document.getElementById('openPositionCard');
       const banner = document.getElementById('livePositionBanner');
-      if (!openPosition) {
-        card.innerHTML = 'No open position.';
-        banner.classList.add('hidden');
-        return;
-      }
-      const pnl = openPosition.side === 'BUY'
-        ? (currentPrice - openPosition.entry) * openPosition.qty
-        : (openPosition.entry - currentPrice) * openPosition.qty;
+      if (!openPosition) { card.innerHTML = 'No open position.'; banner.classList.add('hidden'); return; }
+      const pnl = openPosition.side === 'BUY' ? (currentPrice - openPosition.entry) * openPosition.qty : (openPosition.entry - currentPrice) * openPosition.qty;
       const cls = pnl >= 0 ? 'text-tvgreen' : 'text-tvred';
       const txt = `${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)}`;
-
-      card.innerHTML = `
-        <div class="rounded-xl bg-tvbg border border-slate-800 p-3 space-y-2">
-          <div class="flex items-center justify-between font-mono">
-            <span class="text-white font-bold">${openPosition.side} ${openPosition.qty} ${openPosition.symbol} @ ₹${openPosition.entry.toFixed(2)}</span>
-            <span class="font-bold ${cls}">${txt}</span>
-          </div>
-          <button onclick="closeOpenPosition('Manual')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs border border-slate-700">
-            Close @ ₹${currentPrice.toFixed(2)}
-          </button>
-        </div>
-      `;
-
+      card.innerHTML = `<div class="rounded-xl bg-tvbg border border-slate-800 p-3 space-y-2"><div class="flex items-center justify-between font-mono"><span class="text-white font-bold">${openPosition.side} ${openPosition.qty} ${openPosition.symbol} @ ₹${openPosition.entry.toFixed(2)}</span><span class="font-bold ${cls}">${txt}</span></div><button onclick="closeOpenPosition('Manual')" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs border border-slate-700">Close @ ₹${currentPrice.toFixed(2)}</button></div>`;
       banner.classList.remove('hidden');
       document.getElementById('bannerSide').textContent = openPosition.side;
       document.getElementById('bannerSide').className = `px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase ${openPosition.side === 'BUY' ? 'bg-tvgreen/20 text-tvgreen' : 'bg-tvred/20 text-tvred'}`;
@@ -1006,31 +898,15 @@
     function renderClosedTrades() {
       document.getElementById('closedCount').textContent = closedTrades.length;
       const list = document.getElementById('closedTradesList');
-      if (!closedTrades.length) {
-        list.innerHTML = 'No closed trades yet.';
-        return;
-      }
-      list.innerHTML = closedTrades.map(t => `
-        <div class="flex items-center justify-between p-2.5 rounded-xl bg-tvbg border border-slate-800 font-mono">
-          <span>${t.side} ${t.qty} ${t.symbol} @ ${t.entry.toFixed(2)} → ${t.exit.toFixed(2)} <em class="text-slate-500">(${t.reason || 'Manual'})</em></span>
-          <span class="font-bold ${t.pnl >= 0 ? 'text-tvgreen' : 'text-tvred'}">${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toFixed(2)}</span>
-        </div>
-      `).join('');
+      if (!closedTrades.length) { list.innerHTML = 'No closed trades yet.'; return; }
+      list.innerHTML = closedTrades.map(t => `<div class="flex items-center justify-between p-2.5 rounded-xl bg-tvbg border border-slate-800 font-mono"><span>${t.side} ${t.qty} ${t.symbol} @ ${t.entry.toFixed(2)} → ${t.exit.toFixed(2)} <em class="text-slate-500">(${t.reason || 'Manual'})</em></span><span class="font-bold ${t.pnl >= 0 ? 'text-tvgreen' : 'text-tvred'}">${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toFixed(2)}</span></div>`).join('');
     }
 
-    function clearClosedTrades() {
-      closedTrades = [];
-      localStorage.removeItem(STORAGE.closed);
-      renderClosedTrades();
-    }
+    function clearClosedTrades() { closedTrades = []; localStorage.removeItem(STORAGE.closed); renderClosedTrades(); }
 
     function saveNotes() {
       bridgeUrl = normalizeBridgeBase();
-      localStorage.setItem(STORAGE.notes, JSON.stringify({
-        bridgeUrl,
-        broker: document.getElementById('notesBroker').value,
-        text: document.getElementById('notesText').value
-      }));
+      localStorage.setItem(STORAGE.notes, JSON.stringify({ bridgeUrl, broker: document.getElementById('notesBroker').value, text: document.getElementById('notesText').value }));
       showToast('Bridge URL & notes saved.', 'success');
       if (tradingMode === 'live') startTickLoop();
     }
@@ -1045,10 +921,8 @@
         if (notes.text) document.getElementById('notesText').value = notes.text;
       } catch {}
       try {
-        const savedMode = localStorage.getItem(STORAGE.mode);
-        if (savedMode === 'live') toggleTradingMode();
+        if (localStorage.getItem(STORAGE.mode) === 'live') toggleTradingMode();
       } catch {}
-
       candles = generateCandles(90);
       updateTicker();
       renderClosedTrades();
