@@ -1,0 +1,1461 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PulseMobile Trader</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- TradingView Lightweight Charts v4.1.3 -->
+  <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            tvbg: '#0b0e14',
+            tvcard: '#131722',
+            tvborder: '#1f2937',
+            tvgreen: '#22c55e',
+            tvred: '#ef4444'
+          },
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'Monaco', 'Consolas', 'monospace']
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    html, body {
+      background-color: #0b0e14;
+      color: #f3f4f6;
+      overscroll-behavior-y: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .safe-bottom {
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #0b0e14; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 9999px; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+  </style>
+</head>
+<body class="bg-tvbg text-slate-100 min-h-screen flex flex-col">
+
+  <!-- Toast Message Container (replaces alert()) -->
+  <div id="toastWrap" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- 1. Top Sticky Ticker Bar -->
+  <header class="sticky top-0 z-40 bg-tvcard/95 backdrop-blur border-b border-slate-800 px-3 py-2.5">
+    <div class="max-w-3xl mx-auto flex flex-col gap-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-sky-500/15 text-sky-400 font-bold text-xs border border-sky-500/30 shrink-0">PM</span>
+          <div class="truncate">
+            <div class="flex items-center gap-1.5">
+              <select id="symbolSelect" onchange="changeSymbol(this.value)" class="bg-transparent font-bold text-sm tracking-tight text-white focus:outline-none cursor-pointer pr-1">
+                <option value="NIFTY 50" class="bg-tvcard text-white">NIFTY 50</option>
+                <option value="BANKNIFTY" class="bg-tvcard text-white">BANKNIFTY</option>
+                <option value="FINNIFTY" class="bg-tvcard text-white">FINNIFTY</option>
+                <option value="RELIANCE" class="bg-tvcard text-white">RELIANCE</option>
+                <option value="HDFCBANK" class="bg-tvcard text-white">HDFCBANK</option>
+                <option value="TCS" class="bg-tvcard text-white">TCS</option>
+              </select>
+              <span id="liveDot" class="w-2 h-2 rounded-full bg-tvgreen animate-pulse"></span>
+            </div>
+            <div class="flex items-baseline gap-2 font-mono text-xs">
+              <span id="livePrice" class="font-bold text-white">25,446.15</span>
+              <span id="liveChange" class="text-tvgreen font-semibold">+0.08%</span>
+            </div>
+          </div>
+        </div>
+
+        <button id="playPauseBtn" onclick="toggleSimulation()" class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 bg-tvgreen/15 text-tvgreen border-tvgreen/40 active:scale-95 shrink-0">
+          <span id="playPauseIcon">❚❚</span>
+          <span id="playPauseLabel">Live</span>
+        </button>
+      </div>
+
+      <!-- Timeframe Selector + Trading Mode Switch + Quick Risk Badge -->
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 bg-tvbg p-1 rounded-xl border border-slate-800 flex-1">
+          <button data-tf="1m" onclick="setTimeframe('1m')" class="tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 transition">1m</button>
+          <button data-tf="5m" onclick="setTimeframe('5m')" class="tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition">5m</button>
+          <button data-tf="15m" onclick="setTimeframe('15m')" class="tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 transition">15m</button>
+          <button data-tf="1H" onclick="setTimeframe('1H')" class="tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 transition">1H</button>
+        </div>
+        <button id="tradingModeBtn" onclick="toggleTradingMode()" title="Switch between Paper Simulation and Live Broker Mode" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0">
+          PAPER
+        </button>
+        <button id="headerRiskBadge" onclick="switchTab('trade')" title="Tap to change Max Risk" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 font-mono text-[11px] font-semibold whitespace-nowrap active:scale-95 transition shrink-0">
+          Risk: ₹500
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content Area (padded for fixed bottom nav) -->
+  <main class="flex-1 w-full max-w-3xl mx-auto px-3 pt-3 pb-24">
+
+    <!-- TAB 1: CHART -->
+    <section id="tabChart" class="space-y-3">
+      <!-- Compact Live Position P&L Banner (shown when trade is open) -->
+      <div id="livePositionBanner" class="hidden rounded-2xl bg-tvcard border border-slate-700/80 px-3.5 py-2.5 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="bannerSide" class="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase bg-tvgreen/20 text-tvgreen">BUY</span>
+          <div class="text-xs font-mono truncate">
+            <span class="text-slate-300">Qty <strong id="bannerQty">0</strong></span>
+            <span class="text-slate-500 mx-1">@</span>
+            <span id="bannerEntry" class="text-white">0.00</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span id="bannerPnl" class="text-sm font-mono font-bold text-tvgreen">+₹0.00</span>
+          <button onclick="switchTab('trade')" class="px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-800 text-slate-200 border border-slate-700">Manage</button>
+        </div>
+      </div>
+
+      <!-- Active Indicator Quick Toggle Pills -->
+      <div id="indicatorPills" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5">
+        <span class="text-[11px] text-slate-500 whitespace-nowrap">Indicators:</span>
+      </div>
+
+      <!-- Lightweight Charts Container -->
+      <div class="rounded-2xl bg-tvcard border border-slate-800 overflow-hidden shadow-lg">
+        <div id="chartContainer" class="w-full h-[58vh] min-h-[340px] max-h-[540px]"></div>
+      </div>
+
+      <!-- Quick Action Strip -->
+      <div class="grid grid-cols-2 gap-2.5">
+        <button id="quickBuyBtn" onclick="quickOrder('BUY')" class="py-3 rounded-xl bg-tvgreen hover:bg-green-500 text-slate-950 font-bold text-sm active:scale-95 transition shadow">
+          BUY NIFTY 50
+        </button>
+        <button id="quickSellBtn" onclick="quickOrder('SELL')" class="py-3 rounded-xl bg-tvred hover:bg-red-500 text-white font-bold text-sm active:scale-95 transition shadow">
+          SELL NIFTY 50
+        </button>
+      </div>
+    </section>
+
+    <!-- TAB 2: CODE (CUSTOM INDICATORS) -->
+    <section id="tabCode" class="hidden space-y-4">
+      <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-white">Custom Indicator Studio</h2>
+            <p class="text-[11px] text-slate-400">Zero indicator limits &bull; Saved in localStorage</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-sky-500/15 text-sky-300 border border-sky-500/30">JS Engine</span>
+        </div>
+
+        <!-- 4 One-Tap Presets -->
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="loadIndicatorPreset('ema20')" class="py-2 px-2.5 rounded-xl bg-tvbg border border-slate-700 hover:border-sky-400 text-xs font-medium text-sky-300 active:scale-95 transition">
+            EMA 20
+          </button>
+          <button onclick="loadIndicatorPreset('ema50')" class="py-2 px-2.5 rounded-xl bg-tvbg border border-slate-700 hover:border-amber-400 text-xs font-medium text-amber-300 active:scale-95 transition">
+            EMA 50
+          </button>
+          <button onclick="loadIndicatorPreset('roofFloor1015')" class="py-2 px-2.5 rounded-xl bg-tvbg border border-slate-700 hover:border-rose-400 text-xs font-medium text-rose-300 active:scale-95 transition">
+            10:15 AM Roof/Floor
+          </button>
+          <button onclick="loadIndicatorPreset('sma10Band')" class="py-2 px-2.5 rounded-xl bg-tvbg border border-slate-700 hover:border-emerald-400 text-xs font-medium text-emerald-300 active:scale-95 transition">
+            SMA 10 + High/Low Band
+          </button>
+        </div>
+
+        <!-- Code Editor Textarea -->
+        <textarea id="indicatorCodeEditor" spellcheck="false" class="w-full h-56 p-3 rounded-xl bg-tvbg border border-slate-700 focus:border-sky-400 focus:outline-none font-mono text-xs text-slate-200 leading-relaxed resize-y" placeholder="// Write a function body receiving (candles, helpers)..."></textarea>
+
+        <button onclick="runAndAddIndicator()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
+          Run &amp; Add Indicator
+        </button>
+
+        <!-- Inline API Docs -->
+        <div class="rounded-xl bg-tvbg/80 border border-slate-800 p-3 text-[11px] text-slate-400 space-y-1">
+          <p class="font-semibold text-slate-200">Inline API Docs:</p>
+          <p>Your code receives <code class="text-sky-300">candles</code> (<code>[{time, open, high, low, close}]</code>) and <code class="text-sky-300">helpers</code> (<code>sma(candles, period)</code>, <code>ema(candles, period)</code>).</p>
+          <p>Return an object or array of objects:</p>
+          <code class="block bg-tvcard p-2 rounded-lg text-[10px] text-emerald-300 overflow-x-auto whitespace-pre">{ name, color, lineWidth, seriesType: 'line' | 'hline', data: [{time, value}] }</code>
+        </div>
+      </div>
+
+      <!-- Active Indicators List -->
+      <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Active Indicators (<span id="indicatorCount">0</span>)</h3>
+          <button onclick="clearAllIndicators()" class="text-[11px] text-tvred hover:underline">Clear All</button>
+        </div>
+        <div id="activeIndicatorsList" class="space-y-2 text-xs text-slate-400">
+          No custom indicators added yet.
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: TRADE -->
+    <section id="tabTrade" class="hidden space-y-4">
+      <!-- Order Ticket -->
+      <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-white">Paper / Live-Ready Order Ticket</h2>
+          <span id="orderRrBadge" class="px-2 py-0.5 rounded-full text-[10px] font-mono bg-emerald-500/15 text-tvgreen border border-emerald-500/30">1:2 RR Auto</span>
+        </div>
+
+        <!-- Side Toggle -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="sideBuyBtn" onclick="setOrderSide('BUY')" class="py-2.5 rounded-xl font-bold text-sm bg-tvgreen text-slate-950 transition">BUY</button>
+          <button id="sideSellBtn" onclick="setOrderSide('SELL')" class="py-2.5 rounded-xl font-bold text-sm bg-tvbg text-slate-400 border border-slate-700 transition">SELL</button>
+        </div>
+
+        <!-- Segment & Lot Size Selector -->
+        <div class="rounded-xl bg-tvbg border border-slate-800 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold text-slate-300">Segment &amp; Lot Size</span>
+            <span id="segmentBadge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">Cash / CNC</span>
+          </div>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button data-seg="delivery" onclick="setSegment('delivery')" class="seg-btn py-1.5 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition">Delivery</button>
+            <button data-seg="futures" onclick="setSegment('futures')" class="seg-btn py-1.5 rounded-lg text-[11px] font-semibold bg-tvcard text-slate-400 border border-slate-700 transition">Futures</button>
+            <button data-seg="options" onclick="setSegment('options')" class="seg-btn py-1.5 rounded-lg text-[11px] font-semibold bg-tvcard text-slate-400 border border-slate-700 transition">Options</button>
+          </div>
+          <div id="lotSizeRow" class="hidden flex items-center justify-between gap-2 pt-0.5">
+            <label class="text-[11px] text-slate-400">Contract Lot Size (units):</label>
+            <input id="orderLotSize" type="number" min="1" step="1" value="75" oninput="recalcOrder(true)" class="w-24 px-2.5 py-1.5 rounded-lg bg-tvcard border border-slate-700 font-mono text-xs text-white text-right focus:border-sky-400 focus:outline-none" />
+          </div>
+        </div>
+
+        <!-- Dynamic Risk Mode & Presets -->
+        <div class="rounded-xl bg-tvbg border border-slate-800 p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold text-slate-300">Max Risk Per Trade</span>
+            <div class="flex items-center gap-1 bg-tvcard p-0.5 rounded-lg border border-slate-700">
+              <button id="riskModeFixedBtn" onclick="setRiskMode('fixed')" class="px-2 py-1 rounded-md text-[10px] font-semibold bg-sky-500/20 text-sky-300 transition">Fixed ₹</button>
+              <button id="riskModePctBtn" onclick="setRiskMode('percent')" class="px-2 py-1 rounded-md text-[10px] font-semibold text-slate-400 transition">% Capital</button>
+            </div>
+          </div>
+
+          <!-- Fixed ₹ Risk Controls -->
+          <div id="fixedRiskControls" class="space-y-2">
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono text-slate-400">₹</span>
+              <input id="orderMaxRisk" type="number" min="1" step="50" value="500" oninput="onRiskInputChange()" class="w-full px-3 py-2 rounded-xl bg-tvcard border border-slate-700 font-mono text-sm text-sky-300 focus:border-sky-400 focus:outline-none" />
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="selectRiskPreset(250)" class="risk-preset-btn flex-1 min-w-[54px] py-1.5 rounded-lg bg-tvcard border border-slate-700 text-[11px] font-mono text-slate-300 hover:border-sky-400 active:scale-95 transition">₹250</button>
+              <button onclick="selectRiskPreset(500)" class="risk-preset-btn flex-1 min-w-[54px] py-1.5 rounded-lg bg-tvcard border border-slate-700 text-[11px] font-mono text-slate-300 hover:border-sky-400 active:scale-95 transition">₹500</button>
+              <button onclick="selectRiskPreset(1000)" class="risk-preset-btn flex-1 min-w-[58px] py-1.5 rounded-lg bg-tvcard border border-slate-700 text-[11px] font-mono text-slate-300 hover:border-sky-400 active:scale-95 transition">₹1,000</button>
+              <button onclick="selectRiskPreset(2000)" class="risk-preset-btn flex-1 min-w-[58px] py-1.5 rounded-lg bg-tvcard border border-slate-700 text-[11px] font-mono text-slate-300 hover:border-sky-400 active:scale-95 transition">₹2,000</button>
+              <button onclick="selectRiskPreset(5000)" class="risk-preset-btn flex-1 min-w-[58px] py-1.5 rounded-lg bg-tvcard border border-slate-700 text-[11px] font-mono text-slate-300 hover:border-sky-400 active:scale-95 transition">₹5,000</button>
+            </div>
+          </div>
+
+          <!-- % of Capital Risk Controls -->
+          <div id="pctRiskControls" class="hidden grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Total Capital (₹)</label>
+              <input id="orderCapital" type="number" min="100" step="1000" value="25000" oninput="onRiskInputChange()" class="w-full px-2.5 py-2 rounded-xl bg-tvcard border border-slate-700 font-mono text-xs text-white focus:border-sky-400 focus:outline-none" />
+            </div>
+            <div>
+              <label class="block text-[10px] text-slate-400 mb-1">Risk % per Trade</label>
+              <input id="orderRiskPct" type="number" min="0.1" max="100" step="0.5" value="2" oninput="onRiskInputChange()" class="w-full px-2.5 py-2 rounded-xl bg-tvcard border border-slate-700 font-mono text-xs text-sky-300 focus:border-sky-400 focus:outline-none" />
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between text-[11px] pt-0.5">
+            <span class="text-slate-400">Effective Max Risk:</span>
+            <span id="effectiveRiskText" class="font-mono font-bold text-sky-300">₹500</span>
+          </div>
+        </div>
+
+        <!-- Numeric Inputs -->
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-[11px] text-slate-400">Entry Price (₹)</label>
+              <button type="button" onclick="applyAutoLevels(true)" class="text-[10px] font-mono text-sky-400 hover:underline">Auto Fill</button>
+            </div>
+            <input id="orderEntry" type="number" step="0.05" oninput="recalcOrder(true)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">R:R Ratio (1:X)</label>
+            <input id="orderRR" type="number" min="0.5" max="10" step="0.5" value="2" oninput="onRiskInputChange()" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-emerald-300 focus:border-emerald-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-tvred mb-1">Stop Loss (₹)</label>
+            <input id="orderSL" type="number" step="0.05" oninput="recalcOrder(true)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-tvred/40 font-mono text-sm text-white focus:border-tvred focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-tvgreen mb-1">Target (₹)</label>
+            <input id="orderTarget" type="number" step="0.05" oninput="recalcOrder(false)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-tvgreen/40 font-mono text-sm text-white focus:border-tvgreen focus:outline-none" />
+          </div>
+        </div>
+        <div class="flex items-center justify-between text-[11px] text-slate-400">
+          <label class="inline-flex items-center gap-2 cursor-pointer select-none">
+            <input id="autoTrackPrice" type="checkbox" checked onchange="recalcOrder(true)" class="rounded accent-sky-400" />
+            <span>Auto-update Entry, SL &amp; Target on new ticks</span>
+          </label>
+          <span id="autoLevelHint" class="font-mono text-[10px] text-slate-500">Swing SL</span>
+        </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">R:R Ratio (1:X)</label>
+            <input id="orderRR" type="number" min="0.5" max="10" step="0.5" value="2" oninput="onRiskInputChange()" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-emerald-300 focus:border-emerald-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-tvred mb-1">Stop Loss (₹)</label>
+            <input id="orderSL" type="number" step="0.05" oninput="recalcOrder(true)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-tvred/40 font-mono text-sm text-white focus:border-tvred focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-tvgreen mb-1">Target (₹)</label>
+            <input id="orderTarget" type="number" step="0.05" oninput="recalcOrder(false)" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-tvgreen/40 font-mono text-sm text-white focus:border-tvgreen focus:outline-none" />
+          </div>
+        </div>
+
+        <!-- Auto Quantity & Profit Summary Output -->
+        <div class="rounded-xl bg-tvbg border border-slate-800 p-3 flex items-center justify-between gap-2">
+          <div>
+            <span class="block text-[10px] uppercase tracking-wider text-slate-400">Calculated Quantity</span>
+            <span id="orderRiskPts" class="block text-[11px] font-mono text-slate-500">SL Distance: -- pts</span>
+            <span id="orderEstCharges" class="block text-[10px] font-mono text-amber-300/90 mt-0.5">Est. Charges: ₹0</span>
+            <span id="orderEstProfit" class="block text-[11px] font-mono text-tvgreen mt-0.5">Net Est. Profit: ₹0</span>
+          </div>
+          <span id="orderQty" class="text-xl font-mono font-bold text-sky-300">0</span>
+        </div>
+        <div id="lotRiskWarning" class="hidden rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200"></div>
+
+        <button id="placeOrderBtn" onclick="placeOrder()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
+          Place Paper Order
+        </button>
+      </div>
+
+      <!-- Open Positions -->
+      <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
+        <h3 class="text-sm font-bold text-white">Open Position</h3>
+        <div id="openPositionCard" class="text-xs text-slate-400">
+          No open position. Place a paper order above.
+        </div>
+      </div>
+
+      <!-- Closed Trades History -->
+      <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-bold text-white">Closed Trades (<span id="closedCount">0</span>)</h3>
+          <button onclick="clearClosedTrades()" class="text-[11px] text-tvred hover:underline">Clear</button>
+        </div>
+        <div id="closedTradesList" class="space-y-2 text-xs text-slate-400">
+          No closed trades yet.
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: API -->
+    <section id="tabApi" class="hidden space-y-4">
+      <div class="rounded-2xl bg-tvcard border border-slate-800 p-4 space-y-4">
+        <div>
+          <h2 class="text-sm font-bold text-white">Broker API Configuration</h2>
+          <p class="text-[11px] text-slate-400 mt-0.5">Saved securely on this device only (localStorage).</p>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Broker</label>
+            <select id="apiBroker" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 text-sm text-white focus:border-sky-400 focus:outline-none">
+              <option value="Groww">Groww</option>
+              <option value="Fyers">Fyers</option>
+              <option value="Angel One SmartAPI">Angel One SmartAPI</option>
+              <option value="Upstox">Upstox</option>
+              <option value="Dhan">Dhan</option>
+              <option value="Zerodha">Zerodha</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Client ID</label>
+            <input id="apiClientId" type="text" placeholder="e.g. AB1234" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">API Key</label>
+            <input id="apiKey" type="password" placeholder="Enter your API Key" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">Groww Access Token (Direct Browser Mode)</label>
+            <input id="apiAccessToken" type="password" placeholder="Bearer token for direct Groww API calls" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
+          </div>
+          <div>
+            <label class="block text-[11px] text-slate-400 mb-1">WebSocket / Proxy Bridge URL (Optional Fallback)</label>
+            <input id="apiWsUrl" type="url" placeholder="wss://your-proxy-bridge.local/ws" class="w-full px-3 py-2.5 rounded-xl bg-tvbg border border-slate-700 font-mono text-sm text-white focus:border-sky-400 focus:outline-none" />
+          </div>
+        </div>
+
+        <button onclick="saveApiConfig()" class="w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition">
+          Save Broker Config
+        </button>
+
+        <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3 text-xs text-amber-200 leading-relaxed">
+          <strong>Direct Browser Mode Note:</strong> Attempting direct calls from GitHub Pages/mobile browsers to Groww's API may fail with <em>CORS</em> or <em>auth</em> errors depending on Groww's current browser policy. If direct calls are blocked, a proxy bridge URL is still required.
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Fixed Bottom Navigation Bar -->
+  <nav class="fixed bottom-0 left-0 right-0 z-40 bg-tvcard/95 backdrop-blur border-t border-slate-800 safe-bottom">
+    <div class="max-w-3xl mx-auto grid grid-cols-4 h-16">
+      <button id="navChart" onclick="switchTab('chart')" class="flex flex-col items-center justify-center gap-1 text-sky-400 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 4 4 5-6"/></svg>
+        <span class="text-[11px] font-semibold">Chart</span>
+      </button>
+      <button id="navCode" onclick="switchTab('code')" class="flex flex-col items-center justify-center gap-1 text-slate-400 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        <span class="text-[11px] font-semibold">Code</span>
+      </button>
+      <button id="navTrade" onclick="switchTab('trade')" class="flex flex-col items-center justify-center gap-1 text-slate-400 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+        <span class="text-[11px] font-semibold">Trade</span>
+      </button>
+      <button id="navApi" onclick="switchTab('api')" class="flex flex-col items-center justify-center gap-1 text-slate-400 transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        <span class="text-[11px] font-semibold">API</span>
+      </button>
+    </div>
+  </nav>
+
+  <script>
+    // --- Storage Keys ---
+    const KEYS = {
+      indicators: 'pmt_indicators_v1',
+      openPos: 'pmt_open_pos_v1',
+      closedTrades: 'pmt_closed_trades_v1',
+      apiConfig: 'pmt_api_config_v1',
+      riskConfig: 'pmt_risk_config_v1',
+      tradingMode: 'pmt_trading_mode_v1'
+    };
+
+    // --- State ---
+    let chart = null;
+    let candleSeries = null;
+    let indicatorSeriesMap = new Map(); // id -> array of series / priceLine refs
+    let candles = [];
+    let currentTf = '5m';
+    let isSimPlaying = true;
+    let simInterval = null;
+    let basePrice = 25427.10;
+    let currentPrice = 25446.15;
+    let orderSide = 'BUY';
+    let tradingMode = 'paper'; // 'paper' | 'live'
+    let currentSymbol = 'NIFTY 50';
+    let currentSegment = 'delivery'; // 'delivery' | 'futures' | 'options'
+    let customIndicators = [];
+    let openPosition = null;
+    let closedTrades = [];
+    const SYMBOL_PRESETS = {
+      'NIFTY 50': { price: 25446.15, vol: 28, lotSize: 75 },
+      'BANKNIFTY': { price: 54280.00, vol: 65, lotSize: 30 },
+      'FINNIFTY': { price: 25890.00, vol: 32, lotSize: 65 },
+      'RELIANCE': { price: 1285.40, vol: 6.5, lotSize: 250 },
+      'HDFCBANK': { price: 1742.20, vol: 8.0, lotSize: 550 },
+      'TCS': { price: 4165.80, vol: 14.0, lotSize: 175 }
+    };
+    let riskConfig = {
+      mode: 'fixed',      // 'fixed' | 'percent'
+      fixedAmount: 500,
+      capital: 25000,
+      riskPct: 2,
+      rr: 2
+    };
+
+    // --- Helper Library passed into custom indicator functions ---
+    const INDICATOR_HELPERS = {
+      sma(data, period) {
+        const res = [];
+        for (let i = period - 1; i < data.length; i++) {
+          let sum = 0;
+          for (let j = i - period + 1; j <= i; j++) sum += data[j].close;
+          res.push({ time: data[i].time, value: Number((sum / period).toFixed(2)) });
+        }
+        return res;
+      },
+      ema(data, period) {
+        const res = [];
+        const k = 2 / (period + 1);
+        let prev = null;
+        for (let i = 0; i < data.length; i++) {
+          const c = data[i].close;
+          prev = prev === null ? c : (c - prev) * k + prev;
+          if (i >= period - 1) {
+            res.push({ time: data[i].time, value: Number(prev.toFixed(2)) });
+          }
+        }
+        return res;
+      }
+    };
+
+    // --- 4 One-Tap Indicator Presets ---
+    const PRESETS = {
+      ema20: `// EMA 20 Trend Line
+return {
+  name: 'EMA 20',
+  color: '#38bdf8',
+  lineWidth: 2,
+  seriesType: 'line',
+  data: helpers.ema(candles, 20)
+};`,
+      ema50: `// EMA 50 Baseline
+return {
+  name: 'EMA 50',
+  color: '#f59e0b',
+  lineWidth: 2,
+  seriesType: 'line',
+  data: helpers.ema(candles, 50)
+};`,
+      roofFloor1015: `// 10:15 AM Roof / Floor Zones (sample reference candle)
+const ref = candles[Math.max(0, candles.length - 12)];
+return [
+  {
+    name: '10:15 Roof',
+    color: '#ef4444',
+    lineWidth: 1,
+    seriesType: 'hline',
+    data: [{ time: ref.time, value: Number(ref.high.toFixed(2)) }]
+  },
+  {
+    name: '10:15 Floor',
+    color: '#22c55e',
+    lineWidth: 1,
+    seriesType: 'hline',
+    data: [{ time: ref.time, value: Number(ref.low.toFixed(2)) }]
+  }
+];`,
+      sma10Band: `// SMA 10 + High/Low Band
+const len = candles.length;
+const hi = candles.map((c, i) => ({
+  time: c.time,
+  value: Math.max(...candles.slice(Math.max(0, i - 9), i + 1).map(x => x.high))
+}));
+const lo = candles.map((c, i) => ({
+  time: c.time,
+  value: Math.min(...candles.slice(Math.max(0, i - 9), i + 1).map(x => x.low))
+}));
+return [
+  { name: 'SMA 10', color: '#a855f7', lineWidth: 2, seriesType: 'line', data: helpers.sma(candles, 10) },
+  { name: '10-Bar High', color: '#22c55e', lineWidth: 1, seriesType: 'line', data: hi.slice(9) },
+  { name: '10-Bar Low', color: '#ef4444', lineWidth: 1, seriesType: 'line', data: lo.slice(9) }
+];`
+    };
+
+    // --- Toast Helper ---
+    function showToast(msg, type = 'info') {
+      const wrap = document.getElementById('toastWrap');
+      const styles = {
+        info: 'bg-slate-800/95 border-sky-500/40 text-sky-200',
+        success: 'bg-emerald-950/95 border-tvgreen/50 text-emerald-200',
+        error: 'bg-rose-950/95 border-tvred/50 text-rose-200'
+      };
+      const el = document.createElement('div');
+      el.className = `px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl text-center transition-opacity duration-300 ${styles[type] || styles.info}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 2400);
+    }
+
+    // --- Initialize Chart ---
+    function initChart() {
+      const container = document.getElementById('chartContainer');
+      chart = LightweightCharts.createChart(container, {
+        width: container.clientWidth,
+        height: container.clientHeight,
+        layout: {
+          background: { type: 'solid', color: '#131722' },
+          textColor: '#94a3b8'
+        },
+        grid: {
+          vertLines: { color: '#1f2937' },
+          horzLines: { color: '#1f2937' }
+        },
+        crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+        rightPriceScale: { borderColor: '#1f2937' },
+        timeScale: {
+          borderColor: '#1f2937',
+          timeVisible: true,
+          secondsVisible: false
+        },
+        handleScroll: { vertTouchDrag: false },
+        handleScale: { pinch: true, axisPressedMouseMove: true }
+      });
+
+      candleSeries = chart.addCandlestickSeries({
+        upColor: '#22c55e',
+        downColor: '#ef4444',
+        borderUpColor: '#22c55e',
+        borderDownColor: '#ef4444',
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444'
+      });
+
+      window.addEventListener('resize', () => {
+        if (!chart) return;
+        chart.applyOptions({
+          width: container.clientWidth,
+          height: container.clientHeight
+        });
+      });
+    }
+
+    // --- Generate Realistic Simulated Candles ---
+    function tfSeconds(tf) {
+      if (tf === '1m') return 60;
+      if (tf === '5m') return 300;
+      if (tf === '15m') return 900;
+      return 3600;
+    }
+
+    function generateCandles(tf, count = 120) {
+      const step = tfSeconds(tf);
+      const now = Math.floor(Date.now() / 1000);
+      const start = Math.floor((now - count * step) / step) * step;
+      const arr = [];
+      const preset = SYMBOL_PRESETS[currentSymbol] || { price: 25446.15, vol: 28 };
+      let p = preset.price * 0.996;
+      const vol = preset.vol;
+      for (let i = 0; i < count; i++) {
+        const drift = (Math.random() - 0.485) * vol;
+        const open = p;
+        const close = open + drift;
+        const high = Math.max(open, close) + Math.random() * (vol * 0.5);
+        const low = Math.min(open, close) - Math.random() * (vol * 0.5);
+        arr.push({
+          time: start + i * step,
+          open: Number(open.toFixed(2)),
+          high: Number(high.toFixed(2)),
+          low: Number(low.toFixed(2)),
+          close: Number(close.toFixed(2))
+        });
+        p = close;
+      }
+      basePrice = arr[0].open;
+      currentPrice = arr[arr.length - 1].close;
+      return arr;
+    }
+
+    // --- Missing Core UI, Simulation & Indicator Helpers ---
+    function updateTickerUI() {
+      const priceEl = document.getElementById('livePrice');
+      const changeEl = document.getElementById('liveChange');
+      if (priceEl) {
+        priceEl.textContent = currentPrice.toLocaleString('en-IN', {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2
+        });
+      }
+      if (changeEl && basePrice > 0) {
+        const pct = ((currentPrice - basePrice) / basePrice) * 100;
+        changeEl.textContent = `${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`;
+        changeEl.className = `font-semibold ${pct >= 0 ? 'text-tvgreen' : 'text-tvred'}`;
+      }
+      updateOpenPositionUI();
+    }
+
+    function startSimulation() {
+      if (simInterval) clearInterval(simInterval);
+      simInterval = setInterval(() => {
+        if (!isSimPlaying || !candles.length || !candleSeries) return;
+        const preset = SYMBOL_PRESETS[currentSymbol] || { vol: 28 };
+        const tick = (Math.random() - 0.495) * (preset.vol * 0.25);
+        currentPrice = Math.max(1, Number((currentPrice + tick).toFixed(2)));
+        const last = { ...candles[candles.length - 1] };
+        last.close = currentPrice;
+        if (currentPrice > last.high) last.high = currentPrice;
+        if (currentPrice < last.low) last.low = currentPrice;
+        candles[candles.length - 1] = last;
+        candleSeries.update(last);
+        updateTickerUI();
+        const autoTrack = document.getElementById('autoTrackPrice');
+        if (!autoTrack || autoTrack.checked) {
+          applyAutoLevels(false);
+        }
+      }, 1500);
+    }
+
+    function toggleSimulation() {
+      isSimPlaying = !isSimPlaying;
+      const btn = document.getElementById('playPauseBtn');
+      const icon = document.getElementById('playPauseIcon');
+      const label = document.getElementById('playPauseLabel');
+      const dot = document.getElementById('liveDot');
+      if (isSimPlaying) {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 bg-tvgreen/15 text-tvgreen border-tvgreen/40 active:scale-95 shrink-0';
+        icon.textContent = '❚❚';
+        label.textContent = 'Live';
+        dot.className = 'w-2 h-2 rounded-full bg-tvgreen animate-pulse';
+      } else {
+        btn.className = 'px-3 py-1.5 rounded-xl text-xs font-semibold border transition flex items-center gap-1.5 bg-amber-500/15 text-amber-300 border-amber-500/40 active:scale-95 shrink-0';
+        icon.textContent = '▶';
+        label.textContent = 'Paused';
+        dot.className = 'w-2 h-2 rounded-full bg-amber-400';
+      }
+    }
+
+    function setTimeframe(tf) {
+      currentTf = tf;
+      document.querySelectorAll('.tf-btn').forEach(btn => {
+        if (btn.dataset.tf === tf) {
+          btn.className = 'tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition';
+        } else {
+          btn.className = 'tf-btn flex-1 py-1 rounded-lg text-xs font-mono font-semibold text-slate-400 transition';
+        }
+      });
+      candles = generateCandles(currentTf);
+      candleSeries.setData(candles);
+      chart.timeScale().fitContent();
+      updateTickerUI();
+      renderAllIndicators();
+    }
+
+    function switchTab(tab) {
+      const map = {
+        chart: ['tabChart', 'navChart'],
+        code: ['tabCode', 'navCode'],
+        trade: ['tabTrade', 'navTrade'],
+        api: ['tabApi', 'navApi']
+      };
+      Object.entries(map).forEach(([key, [secId, navId]]) => {
+        const sec = document.getElementById(secId);
+        const nav = document.getElementById(navId);
+        if (key === tab) {
+          sec.classList.remove('hidden');
+          nav.className = 'flex flex-col items-center justify-center gap-1 text-sky-400 transition';
+        } else {
+          sec.classList.add('hidden');
+          nav.className = 'flex flex-col items-center justify-center gap-1 text-slate-400 transition';
+        }
+      });
+      if (tab === 'chart' && chart) {
+        const c = document.getElementById('chartContainer');
+        chart.applyOptions({ width: c.clientWidth, height: c.clientHeight });
+      }
+    }
+
+    function setOrderSide(side) {
+      orderSide = side === 'SELL' ? 'SELL' : 'BUY';
+      const buyBtn = document.getElementById('sideBuyBtn');
+      const sellBtn = document.getElementById('sideSellBtn');
+      if (orderSide === 'BUY') {
+        buyBtn.className = 'py-2.5 rounded-xl font-bold text-sm bg-tvgreen text-slate-950 transition';
+        sellBtn.className = 'py-2.5 rounded-xl font-bold text-sm bg-tvbg text-slate-400 border border-slate-700 transition';
+      } else {
+        sellBtn.className = 'py-2.5 rounded-xl font-bold text-sm bg-tvred text-white transition';
+        buyBtn.className = 'py-2.5 rounded-xl font-bold text-sm bg-tvbg text-slate-400 border border-slate-700 transition';
+      }
+      applyAutoLevels(true);
+    }
+
+    function loadIndicatorPreset(key) {
+      if (PRESETS[key]) {
+        document.getElementById('indicatorCodeEditor').value = PRESETS[key];
+        showToast(`Loaded ${key} preset into editor.`, 'info');
+      }
+    }
+
+    function runAndAddIndicator() {
+      const code = document.getElementById('indicatorCodeEditor').value.trim();
+      if (!code) return showToast('Enter indicator code first.', 'error');
+      try {
+        const fn = new Function('candles', 'helpers', code);
+        const result = fn(candles, INDICATOR_HELPERS);
+        const items = Array.isArray(result) ? result : [result];
+        if (!items.length || !items[0] || !items[0].name) {
+          return showToast('Indicator must return { name, color, data }.', 'error');
+        }
+        customIndicators.push({
+          id: Date.now(),
+          name: items.map(i => i.name).join(' + '),
+          enabled: true,
+          code
+        });
+        try { localStorage.setItem(KEYS.indicators, JSON.stringify(customIndicators)); } catch {}
+        renderAllIndicators();
+        showToast('Custom indicator added to chart.', 'success');
+      } catch (err) {
+        showToast(`Code error: ${err.message}`, 'error');
+      }
+    }
+
+    function toggleIndicator(id) {
+      const ind = customIndicators.find(i => i.id === id);
+      if (!ind) return;
+      ind.enabled = !ind.enabled;
+      try { localStorage.setItem(KEYS.indicators, JSON.stringify(customIndicators)); } catch {}
+      renderAllIndicators();
+    }
+
+    function removeIndicator(id) {
+      customIndicators = customIndicators.filter(i => i.id !== id);
+      try { localStorage.setItem(KEYS.indicators, JSON.stringify(customIndicators)); } catch {}
+      renderAllIndicators();
+    }
+
+    function clearAllIndicators() {
+      customIndicators = [];
+      try { localStorage.removeItem(KEYS.indicators); } catch {}
+      renderAllIndicators();
+      showToast('Cleared all custom indicators.', 'info');
+    }
+
+    function renderAllIndicators() {
+      // Remove existing series / price lines
+      indicatorSeriesMap.forEach(refs => {
+        refs.forEach(ref => {
+          try {
+            if (ref.type === 'series') chart.removeSeries(ref.obj);
+            if (ref.type === 'hline') candleSeries.removePriceLine(ref.obj);
+          } catch {}
+        });
+      });
+      indicatorSeriesMap.clear();
+
+      const pillsEl = document.getElementById('indicatorPills');
+      const listEl = document.getElementById('activeIndicatorsList');
+      const countEl = document.getElementById('indicatorCount');
+      if (countEl) countEl.textContent = customIndicators.length;
+
+      if (pillsEl) {
+        pillsEl.innerHTML = `<span class="text-[11px] text-slate-500 whitespace-nowrap">Indicators:</span>` +
+          customIndicators.map(ind =>
+            `<button onclick="toggleIndicator(${ind.id})" class="px-2 py-0.5 rounded-full text-[10px] font-mono border whitespace-nowrap transition ${ind.enabled ? 'bg-sky-500/20 text-sky-300 border-sky-500/40' : 'bg-tvcard text-slate-500 border-slate-700'}">${ind.name}</button>`
+          ).join('');
+      }
+
+      if (listEl) {
+        if (!customIndicators.length) {
+          listEl.innerHTML = `No custom indicators added yet.`;
+        } else {
+          listEl.innerHTML = customIndicators.map(ind => `
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-tvbg border border-slate-800">
+              <span class="font-mono text-xs ${ind.enabled ? 'text-white' : 'text-slate-500 line-through'} truncate">${ind.name}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button onclick="toggleIndicator(${ind.id})" class="px-2 py-1 rounded-lg text-[10px] font-semibold border ${ind.enabled ? 'border-emerald-500/40 text-tvgreen' : 'border-slate-700 text-slate-400'}">${ind.enabled ? 'ON' : 'OFF'}</button>
+                <button onclick="removeIndicator(${ind.id})" class="px-2 py-1 rounded-lg text-[10px] font-semibold border border-tvred/40 text-tvred">Del</button>
+              </div>
+            </div>
+          `).join('');
+        }
+      }
+
+      if (!chart || !candleSeries || !candles.length) return;
+      customIndicators.forEach(ind => {
+        if (!ind.enabled) return;
+        try {
+          const fn = new Function('candles', 'helpers', ind.code);
+          const result = fn(candles, INDICATOR_HELPERS);
+          const items = Array.isArray(result) ? result : [result];
+          const refs = [];
+          items.forEach(item => {
+            if (!item || !Array.isArray(item.data) || !item.data.length) return;
+            if (item.seriesType === 'hline') {
+              const line = candleSeries.createPriceLine({
+                price: item.data[0].value,
+                color: item.color || '#38bdf8',
+                lineWidth: item.lineWidth || 1,
+                lineStyle: LightweightCharts.LineStyle.Dashed,
+                axisLabelVisible: true,
+                title: item.name || ''
+              });
+              refs.push({ type: 'hline', obj: line });
+            } else {
+              const s = chart.addLineSeries({
+                color: item.color || '#38bdf8',
+                lineWidth: item.lineWidth || 2
+              });
+              s.setData(item.data);
+              refs.push({ type: 'series', obj: s });
+            }
+          });
+          indicatorSeriesMap.set(ind.id, refs);
+        } catch {}
+      });
+    }
+
+    function changeSymbol(sym) {
+      currentSymbol = sym;
+      const preset = SYMBOL_PRESETS[sym] || SYMBOL_PRESETS['NIFTY 50'];
+      const buyBtn = document.getElementById('quickBuyBtn');
+      const sellBtn = document.getElementById('quickSellBtn');
+      if (buyBtn) buyBtn.textContent = `BUY ${sym}`;
+      if (sellBtn) sellBtn.textContent = `SELL ${sym}`;
+      const lotInput = document.getElementById('orderLotSize');
+      if (lotInput) lotInput.value = preset.lotSize;
+      candles = generateCandles(currentTf);
+      candleSeries.setData(candles);
+      chart.timeScale().fitContent();
+      updateTickerUI();
+      renderAllIndicators();
+      syncOrderEntryToLive();
+      recalcOrder(true);
+      showToast(`Switched to ${sym} (Lot Size: ${preset.lotSize})`, 'info');
+    }
+
+    function setSegment(seg) {
+      currentSegment = seg;
+      document.querySelectorAll('.seg-btn').forEach(btn => {
+        if (btn.dataset.seg === seg) {
+          btn.className = 'seg-btn py-1.5 rounded-lg text-[11px] font-semibold bg-sky-500/20 text-sky-300 border border-sky-500/40 transition';
+        } else {
+          btn.className = 'seg-btn py-1.5 rounded-lg text-[11px] font-semibold bg-tvcard text-slate-400 border border-slate-700 transition';
+        }
+      });
+      const lotRow = document.getElementById('lotSizeRow');
+      const badge = document.getElementById('segmentBadge');
+      if (seg === 'delivery') {
+        lotRow.classList.add('hidden');
+        badge.textContent = 'Cash / CNC';
+      } else {
+        lotRow.classList.remove('hidden');
+        badge.textContent = seg === 'futures' ? 'F&O Futures' : 'F&O Options';
+      }
+      recalcOrder(true);
+    }
+
+    function quickOrder(side) {
+      switchTab('trade');
+      setOrderSide(side);
+      applyAutoLevels(true);
+    }
+
+    function computeAutoLevels(side = orderSide) {
+      const entry = Number(currentPrice) || 0;
+      const preset = SYMBOL_PRESETS[currentSymbol] || { vol: 28 };
+      const recent = candles.slice(-8);
+      const minDist = Math.max(0.5, preset.vol * 0.45);
+      const buffer = preset.vol * 0.12;
+
+      let sl = entry;
+      let hint = 'ATR/Vol SL';
+
+      if (recent.length >= 2 && entry > 0) {
+        if (side === 'BUY') {
+          const swingLow = Math.min(...recent.map(c => c.low));
+          const candidateSL = swingLow - buffer;
+          if (candidateSL < entry && (entry - candidateSL) >= minDist) {
+            sl = candidateSL;
+            hint = 'Swing Low SL';
+          } else {
+            sl = entry - Math.max(minDist, (entry - swingLow) * 0.5 || minDist);
+            hint = 'Vol Floor SL';
+          }
+        } else {
+          const swingHigh = Math.max(...recent.map(c => c.high));
+          const candidateSL = swingHigh + buffer;
+          if (candidateSL > entry && (candidateSL - entry) >= minDist) {
+            sl = candidateSL;
+            hint = 'Swing High SL';
+          } else {
+            sl = entry + Math.max(minDist, (candidateSL - entry) * 0.5 || minDist);
+            hint = 'Vol Roof SL';
+          }
+        }
+      }
+
+      const riskPts = Math.max(0.5, Math.abs(entry - sl));
+      const rr = Math.max(0.5, parseFloat(riskConfig.rr) || 2);
+      const target = side === 'BUY' ? entry + riskPts * rr : entry - riskPts * rr;
+
+      return {
+        entry: Number(entry.toFixed(2)),
+        sl: Number(Math.max(0.05, sl).toFixed(2)),
+        target: Number(Math.max(0.05, target).toFixed(2)),
+        hint
+      };
+    }
+
+    function applyAutoLevels(notify = false) {
+      const entryEl = document.getElementById('orderEntry');
+      const slEl = document.getElementById('orderSL');
+      const targetEl = document.getElementById('orderTarget');
+      if (!entryEl || !slEl || !targetEl) return;
+
+      const levels = computeAutoLevels(orderSide);
+      entryEl.value = levels.entry.toFixed(2);
+      slEl.value = levels.sl.toFixed(2);
+      targetEl.value = levels.target.toFixed(2);
+
+      const hintEl = document.getElementById('autoLevelHint');
+      if (hintEl) hintEl.textContent = levels.hint;
+
+      recalcOrder(false);
+      if (notify) {
+        showToast(`Auto levels: Entry ₹${levels.entry} • SL ₹${levels.sl} • TGT ₹${levels.target}`, 'info');
+      }
+    }
+
+    function syncOrderEntryToLive() {
+      applyAutoLevels(false);
+    }
+
+    function syncOrderEntryToLive() {
+      document.getElementById('orderEntry').value = currentPrice.toFixed(2);
+      const slInput = document.getElementById('orderSL');
+      if (!slInput.value || Math.abs(parseFloat(slInput.value) - currentPrice) > 500) {
+        slInput.value = (orderSide === 'BUY' ? currentPrice - 20 : currentPrice + 20).toFixed(2);
+      }
+    }
+
+    // --- Dynamic Risk Configuration Helpers ---
+    function loadRiskConfig() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(KEYS.riskConfig));
+        if (saved) riskConfig = { ...riskConfig, ...saved };
+      } catch {}
+      document.getElementById('orderMaxRisk').value = riskConfig.fixedAmount;
+      document.getElementById('orderCapital').value = riskConfig.capital;
+      document.getElementById('orderRiskPct').value = riskConfig.riskPct;
+      document.getElementById('orderRR').value = riskConfig.rr;
+      setRiskMode(riskConfig.mode, false);
+    }
+
+    function saveRiskConfig() {
+      try { localStorage.setItem(KEYS.riskConfig, JSON.stringify(riskConfig)); } catch {}
+    }
+
+    function getEffectiveMaxRisk() {
+      if (riskConfig.mode === 'percent') {
+        const cap = Math.max(0, parseFloat(riskConfig.capital) || 0);
+        const pct = Math.max(0, parseFloat(riskConfig.riskPct) || 0);
+        return Math.round((cap * pct) / 100);
+      }
+      return Math.max(0, parseFloat(riskConfig.fixedAmount) || 0);
+    }
+
+    function setRiskMode(mode, persist = true) {
+      riskConfig.mode = mode === 'percent' ? 'percent' : 'fixed';
+      const fixedBtn = document.getElementById('riskModeFixedBtn');
+      const pctBtn = document.getElementById('riskModePctBtn');
+      const fixedWrap = document.getElementById('fixedRiskControls');
+      const pctWrap = document.getElementById('pctRiskControls');
+
+      if (riskConfig.mode === 'fixed') {
+        fixedBtn.className = 'px-2 py-1 rounded-md text-[10px] font-semibold bg-sky-500/20 text-sky-300 transition';
+        pctBtn.className = 'px-2 py-1 rounded-md text-[10px] font-semibold text-slate-400 transition';
+        fixedWrap.classList.remove('hidden');
+        pctWrap.classList.add('hidden');
+      } else {
+        pctBtn.className = 'px-2 py-1 rounded-md text-[10px] font-semibold bg-sky-500/20 text-sky-300 transition';
+        fixedBtn.className = 'px-2 py-1 rounded-md text-[10px] font-semibold text-slate-400 transition';
+        pctWrap.classList.remove('hidden');
+        fixedWrap.classList.add('hidden');
+      }
+
+      if (persist) saveRiskConfig();
+      recalcOrder(true);
+    }
+
+    function selectRiskPreset(amount) {
+      riskConfig.mode = 'fixed';
+      riskConfig.fixedAmount = amount;
+      document.getElementById('orderMaxRisk').value = amount;
+      setRiskMode('fixed', true);
+    }
+
+    function onRiskInputChange() {
+      riskConfig.fixedAmount = Math.max(0, parseFloat(document.getElementById('orderMaxRisk').value) || 0);
+      riskConfig.capital = Math.max(0, parseFloat(document.getElementById('orderCapital').value) || 0);
+      riskConfig.riskPct = Math.max(0, parseFloat(document.getElementById('orderRiskPct').value) || 0);
+      riskConfig.rr = Math.max(0.5, parseFloat(document.getElementById('orderRR').value) || 2);
+      saveRiskConfig();
+      recalcOrder(true);
+    }
+
+    function updateRiskBadges(effectiveRisk) {
+      const formatted = `₹${Math.round(effectiveRisk).toLocaleString('en-IN')}`;
+      const badge = document.getElementById('headerRiskBadge');
+      if (badge) {
+        badge.textContent = riskConfig.mode === 'percent'
+          ? `Risk: ${riskConfig.riskPct}% (${formatted})`
+          : `Risk: ${formatted}`;
+      }
+      const effEl = document.getElementById('effectiveRiskText');
+      if (effEl) effEl.textContent = formatted;
+      const rrBadge = document.getElementById('orderRrBadge');
+      if (rrBadge) rrBadge.textContent = `1:${riskConfig.rr} RR Auto`;
+    }
+
+    function recalcOrder(autoTarget = true) {
+      const entry = parseFloat(document.getElementById('orderEntry').value) || 0;
+      const sl = parseFloat(document.getElementById('orderSL').value) || 0;
+      const maxRisk = getEffectiveMaxRisk();
+      const rr = Math.max(0.5, parseFloat(riskConfig.rr) || 2);
+      const riskPts = Math.abs(entry - sl);
+
+      if (autoTarget && entry > 0 && sl > 0 && riskPts > 0) {
+        const tgt = orderSide === 'BUY' ? entry + riskPts * rr : entry - riskPts * rr;
+        document.getElementById('orderTarget').value = tgt.toFixed(2);
+      }
+
+      const target = parseFloat(document.getElementById('orderTarget').value) || 0;
+      const rawQty = riskPts > 0 ? Math.floor(maxRisk / riskPts) : 0;
+      const lotSize = currentSegment === 'delivery' ? 1 : Math.max(1, parseInt(document.getElementById('orderLotSize').value, 10) || 1);
+      const lots = Math.floor(rawQty / lotSize);
+      const qty = currentSegment === 'delivery' ? rawQty : lots * lotSize;
+      const grossProfit = qty * Math.abs(target - entry);
+      const estCharges = qty > 0 ? estimateRoundTripCharges(entry, target, qty, currentSegment) : 0;
+      const netProfit = grossProfit - estCharges;
+
+      const warnEl = document.getElementById('lotRiskWarning');
+      if (warnEl) {
+        if (currentSegment !== 'delivery' && riskPts > 0 && lots < 1) {
+          const minLotRisk = Math.round(lotSize * riskPts);
+          warnEl.classList.remove('hidden');
+          warnEl.textContent = `Risk ₹${Math.round(maxRisk).toLocaleString('en-IN')} is too small for 1 lot (${lotSize} qty). Minimum risk needed for this SL is ₹${minLotRisk.toLocaleString('en-IN')}.`;
+        } else {
+          warnEl.classList.add('hidden');
+        }
+      }
+
+      document.getElementById('orderRiskPts').textContent = `SL Distance: ${riskPts.toFixed(2)} pts${currentSegment !== 'delivery' ? ` • ${lots} lot(s)` : ''}`;
+      document.getElementById('orderQty').textContent = qty.toLocaleString('en-IN');
+      const chargesEl = document.getElementById('orderEstCharges');
+      if (chargesEl) chargesEl.textContent = `Est. Charges: ₹${Math.round(estCharges).toLocaleString('en-IN')}`;
+      document.getElementById('orderEstProfit').textContent = `Net Est. Profit: ₹${Math.round(netProfit).toLocaleString('en-IN')}`;
+      updateRiskBadges(maxRisk);
+    }
+
+    function estimateRoundTripCharges(entry, exit, qty, segment) {
+      const turnover = (entry + exit) * qty;
+      const brokerage = segment === 'delivery' ? Math.min(40, turnover * 0.0005) : 40;
+      const sttAndTaxes = segment === 'options' ? (exit * qty * 0.001) : turnover * 0.00025;
+      const gst = brokerage * 0.18;
+      return brokerage + sttAndTaxes + gst;
+    }
+
+    function setTradingMode(mode, persist = true) {
+      tradingMode = mode === 'live' ? 'live' : 'paper';
+      const btn = document.getElementById('tradingModeBtn');
+      const placeBtn = document.getElementById('placeOrderBtn');
+      if (btn) {
+        if (tradingMode === 'live') {
+          btn.textContent = 'LIVE';
+          btn.className = 'px-2.5 py-1.5 rounded-xl bg-tvred/20 border border-tvred/50 text-rose-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0';
+        } else {
+          btn.textContent = 'PAPER';
+          btn.className = 'px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-300 font-mono text-[11px] font-bold whitespace-nowrap active:scale-95 transition shrink-0';
+        }
+      }
+      if (placeBtn) {
+        if (tradingMode === 'live') {
+          placeBtn.textContent = 'Place LIVE Broker Order';
+          placeBtn.className = 'w-full py-3 rounded-xl bg-tvred hover:bg-red-500 text-white font-bold text-sm active:scale-95 transition';
+        } else {
+          placeBtn.textContent = 'Place Paper Order';
+          placeBtn.className = 'w-full py-3 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-sm active:scale-95 transition';
+        }
+      }
+      if (persist) {
+        try { localStorage.setItem(KEYS.tradingMode, tradingMode); } catch {}
+        showToast(
+          tradingMode === 'live'
+            ? 'Switched to LIVE mode. Orders require a Broker Proxy Bridge URL in API tab.'
+            : 'Switched to PAPER simulation mode.',
+          tradingMode === 'live' ? 'error' : 'info'
+        );
+      }
+    }
+
+    function toggleTradingMode() {
+      setTradingMode(tradingMode === 'paper' ? 'live' : 'paper', true);
+    }
+
+    function placeOrder() {
+      if (tradingMode === 'live') {
+        placeLiveOrder();
+      } else {
+        placePaperOrder();
+      }
+    }
+
+    async function placeLiveOrder() {
+      const entry = parseFloat(document.getElementById('orderEntry').value) || 0;
+      const sl = parseFloat(document.getElementById('orderSL').value) || 0;
+      const target = parseFloat(document.getElementById('orderTarget').value) || 0;
+      const maxRisk = getEffectiveMaxRisk();
+      const riskPts = Math.abs(entry - sl);
+      const rawQty = riskPts > 0 ? Math.floor(maxRisk / riskPts) : 0;
+      const lotSize = currentSegment === 'delivery' ? 1 : Math.max(1, parseInt(document.getElementById('orderLotSize').value, 10) || 1);
+      const qty = currentSegment === 'delivery' ? rawQty : Math.floor(rawQty / lotSize) * lotSize;
+
+      if (qty <= 0) return showToast('Valid Stop Loss & Max Risk required for at least 1 unit/lot.', 'error');
+
+      let cfg = {};
+      try { cfg = JSON.parse(localStorage.getItem(KEYS.apiConfig) || '{}'); } catch {}
+      const broker = cfg.broker || 'Groww';
+      const hasDirectToken = Boolean(cfg.accessToken);
+      const hasBridge = Boolean(cfg.wsUrl && cfg.clientId && cfg.apiKey);
+
+      if (!hasDirectToken && !hasBridge) {
+        switchTab('api');
+        return showToast('LIVE mode blocked: enter a Groww Access Token (or Bridge URL + credentials) in API tab.', 'error');
+      }
+
+      const payload = {
+        broker,
+        symbol: currentSymbol,
+        segment: currentSegment,
+        side: orderSide,
+        qty,
+        entry,
+        sl,
+        target,
+        timestamp: new Date().toISOString()
+      };
+
+      if (broker === 'Groww' && hasDirectToken) {
+        const isCash = currentSegment === 'delivery';
+        const directBody = {
+          trading_symbol: currentSymbol,
+          quantity: qty,
+          validity: 'DAY',
+          exchange: 'NSE',
+          segment: isCash ? 'CASH' : 'FNO',
+          product: isCash ? 'CNC' : 'NRML',
+          order_type: 'LIMIT',
+          transaction_type: orderSide,
+          price: Number(entry.toFixed(2))
+        };
+        try {
+          const res = await fetch('https://api.groww.in/v1/order/create', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${cfg.accessToken}`
+            },
+            body: JSON.stringify(directBody)
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(data.message || data.detail || `HTTP ${res.status}`);
+          showToast(`LIVE Groww order placed: ${orderSide} ${qty} ${currentSymbol}`, 'success');
+          return;
+        } catch (err) {
+          if (!hasBridge) {
+            showToast(`Direct Groww call failed (${err.message} — likely CORS/auth). No order placed.`, 'error');
+            return;
+          }
+        }
+      }
+
+      try {
+        const res = await fetch(cfg.wsUrl.replace(/^ws/, 'http') + '/order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast(`LIVE order sent to ${payload.broker}: ${orderSide} ${qty} ${currentSymbol}`, 'success');
+      } catch (err) {
+        showToast(`LIVE order failed (${err.message}). No real order placed.`, 'error');
+      }
+    }
+
+    function placePaperOrder() {
+      const entry = parseFloat(document.getElementById('orderEntry').value) || 0;
+      const sl = parseFloat(document.getElementById('orderSL').value) || 0;
+      const target = parseFloat(document.getElementById('orderTarget').value) || 0;
+      const maxRisk = getEffectiveMaxRisk();
+      const riskPts = Math.abs(entry - sl);
+      const rawQty = riskPts > 0 ? Math.floor(maxRisk / riskPts) : 0;
+      const lotSize = currentSegment === 'delivery' ? 1 : Math.max(1, parseInt(document.getElementById('orderLotSize').value, 10) || 1);
+      const qty = currentSegment === 'delivery' ? rawQty : Math.floor(rawQty / lotSize) * lotSize;
+
+      if (qty <= 0) return showToast('Enter a valid Stop Loss & Max Risk for at least 1 unit/lot.', 'error');
+      openPosition = {
+        id: Date.now(),
+        side: orderSide,
+        entry,
+        sl,
+        target,
+        qty,
+        maxRisk: Math.round(maxRisk),
+        openedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      };
+      try { localStorage.setItem(KEYS.openPos, JSON.stringify(openPosition)); } catch {}
+      updateOpenPositionUI();
+      showToast(`${orderSide} ${qty} qty @ ₹${entry.toFixed(2)} (Risk ₹${Math.round(maxRisk)})`, 'success');
+    }
+
+    function closeOpenPosition() {
+      if (!openPosition) return;
+      const exitPrice = currentPrice;
+      const pnl = openPosition.side === 'BUY'
+        ? (exitPrice - openPosition.entry) * openPosition.qty
+        : (openPosition.entry - exitPrice) * openPosition.qty;
+
+      closedTrades.unshift({
+        ...openPosition,
+        exitPrice: Number(exitPrice.toFixed(2)),
+        pnl: Number(pnl.toFixed(2)),
+        closedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      });
+
+      openPosition = null;
+      try {
+        localStorage.removeItem(KEYS.openPos);
+        localStorage.setItem(KEYS.closedTrades, JSON.stringify(closedTrades));
+      } catch {}
+
+      updateOpenPositionUI();
+      renderClosedTrades();
+      showToast(`Closed position (${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)})`, pnl >= 0 ? 'success' : 'error');
+    }
+
+    function updateOpenPositionUI() {
+      const card = document.getElementById('openPositionCard');
+      const banner = document.getElementById('livePositionBanner');
+
+      if (!openPosition) {
+        if (card) card.innerHTML = `<p class="text-slate-400">No open position. Place a paper order above.</p>`;
+        if (banner) banner.classList.add('hidden');
+        return;
+      }
+
+      const pnl = openPosition.side === 'BUY'
+        ? (currentPrice - openPosition.entry) * openPosition.qty
+        : (openPosition.entry - currentPrice) * openPosition.qty;
+      const pnlClass = pnl >= 0 ? 'text-tvgreen' : 'text-tvred';
+      const pnlText = `${pnl >= 0 ? '+' : ''}₹${pnl.toFixed(2)}`;
+
+      if (card) {
+        card.innerHTML = `
+          <div class="rounded-xl bg-tvbg border border-slate-800 p-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold ${openPosition.side === 'BUY' ? 'bg-tvgreen/20 text-tvgreen' : 'bg-tvred/20 text-tvred'}">${openPosition.side}</span>
+                <span class="font-mono text-xs text-white">Qty <strong>${openPosition.qty}</strong> @ ₹${openPosition.entry.toFixed(2)}</span>
+              </div>
+              <span class="font-mono text-sm font-bold ${pnlClass}">${pnlText}</span>
+            </div>
+            <div class="flex items-center justify-between text-[11px] font-mono text-slate-400">
+              <span>SL: ₹${openPosition.sl.toFixed(2)}</span>
+              <span>Target: ₹${openPosition.target.toFixed(2)}</span>
+              <span>Opened ${openPosition.openedAt}</span>
+            </div>
+            <button onclick="closeOpenPosition()" class="w-full py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-semibold text-xs border border-slate-700 active:scale-95 transition">
+              Close Position @ ₹${currentPrice.toFixed(2)}
+            </button>
+          </div>
+        `;
+      }
+
+      if (banner) {
+        banner.classList.remove('hidden');
+        const sideEl = document.getElementById('bannerSide');
+        sideEl.textContent = openPosition.side;
+        sideEl.className = `px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold uppercase ${openPosition.side === 'BUY' ? 'bg-tvgreen/20 text-tvgreen' : 'bg-tvred/20 text-tvred'}`;
+        document.getElementById('bannerQty').textContent = openPosition.qty;
+        document.getElementById('bannerEntry').textContent = `₹${openPosition.entry.toFixed(2)}`;
+        const bannerPnl = document.getElementById('bannerPnl');
+        bannerPnl.textContent = pnlText;
+        bannerPnl.className = `text-sm font-mono font-bold ${pnlClass}`;
+      }
+    }
+
+    function renderClosedTrades() {
+      const listEl = document.getElementById('closedTradesList');
+      const countEl = document.getElementById('closedCount');
+      if (countEl) countEl.textContent = closedTrades.length;
+      if (!listEl) return;
+
+      if (!closedTrades.length) {
+        listEl.innerHTML = `<p class="text-slate-500">No closed trades yet.</p>`;
+        return;
+      }
+
+      listEl.innerHTML = closedTrades.map(t => {
+        const cls = t.pnl >= 0 ? 'text-tvgreen' : 'text-tvred';
+        return `
+          <div class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-tvbg border border-slate-800 font-mono">
+            <div class="min-w-0">
+              <div class="text-xs text-white font-semibold">${t.side} ${t.qty} <span class="text-slate-400">@ ${t.entry.toFixed(2)} → ${t.exitPrice.toFixed(2)}</span></div>
+              <div class="text-[10px] text-slate-500">Closed ${t.closedAt} &bull; Risk ₹${t.maxRisk || 0}</div>
+            </div>
+            <span class="text-xs font-bold shrink-0 ${cls}">${t.pnl >= 0 ? '+' : ''}₹${t.pnl.toFixed(2)}</span>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function clearClosedTrades() {
+      closedTrades = [];
+      try { localStorage.removeItem(KEYS.closedTrades); } catch {}
+      renderClosedTrades();
+      showToast('Closed trades cleared.', 'info');
+    }
+
+    // --- API Config Persistence ---
+    function loadApiConfig() {
+      try {
+        const cfg = JSON.parse(localStorage.getItem(KEYS.apiConfig));
+        if (!cfg) return;
+        if (cfg.broker) document.getElementById('apiBroker').value = cfg.broker;
+        if (cfg.clientId) document.getElementById('apiClientId').value = cfg.clientId;
+        if (cfg.apiKey) document.getElementById('apiKey').value = cfg.apiKey;
+        if (cfg.accessToken) document.getElementById('apiAccessToken').value = cfg.accessToken;
+        if (cfg.wsUrl) document.getElementById('apiWsUrl').value = cfg.wsUrl;
+      } catch {}
+    }
+
+    function saveApiConfig() {
+      const cfg = {
+        broker: document.getElementById('apiBroker').value,
+        clientId: document.getElementById('apiClientId').value.trim(),
+        apiKey: document.getElementById('apiKey').value,
+        accessToken: document.getElementById('apiAccessToken').value.trim(),
+        wsUrl: document.getElementById('apiWsUrl').value.trim()
+      };
+      try { localStorage.setItem(KEYS.apiConfig, JSON.stringify(cfg)); } catch {}
+      showToast(`Saved ${cfg.broker} API config locally.`, 'success');
+    }
+
+    // --- Boot App ---
+    window.addEventListener('DOMContentLoaded', () => {
+      try {
+        const savedInd = JSON.parse(localStorage.getItem(KEYS.indicators));
+        if (Array.isArray(savedInd)) customIndicators = savedInd;
+      } catch {}
+      try {
+        const savedOpen = JSON.parse(localStorage.getItem(KEYS.openPos));
+        if (savedOpen && savedOpen.qty > 0) openPosition = savedOpen;
+      } catch {}
+      try {
+        const savedClosed = JSON.parse(localStorage.getItem(KEYS.closedTrades));
+        if (Array.isArray(savedClosed)) closedTrades = savedClosed;
+      } catch {}
+
+      loadRiskConfig();
+      loadApiConfig();
+      try {
+        const savedMode = localStorage.getItem(KEYS.tradingMode);
+        if (savedMode === 'live' || savedMode === 'paper') setTradingMode(savedMode, false);
+      } catch {}
+      initChart();
+
+      candles = generateCandles(currentTf);
+      candleSeries.setData(candles);
+      chart.timeScale().fitContent();
+
+      if (!customIndicators.length) {
+        document.getElementById('indicatorCodeEditor').value = PRESETS.ema20;
+      }
+
+      updateTickerUI();
+      renderAllIndicators();
+      renderClosedTrades();
+      applyAutoLevels(false);
+      startSimulation();
+    });
+  </script>
+</body>
+</html>
